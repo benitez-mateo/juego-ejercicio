@@ -11,7 +11,9 @@ import * as music from './music.js';
 import { framingHint, isGuard, RepCounter, CAMERA_EXERCISES } from './detectors.js';
 import * as P from './progression.js';
 import { renderHunter } from './hunter.js';
-import { artUrl } from './art.js';
+import { artUrl, heroLayers } from './art.js';
+import { iconize } from './icons.js';
+import * as Notice from './notices.js';
 import * as Cine from './cinematics.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -66,8 +68,8 @@ function checkMission() {
     st.daily.claimed = true;
     st.base.res.cristales += m.reward;
     S.save();
-    sfx.coin();
-    toast(`✅ Misión diaria cumplida: +${m.reward} 💎`, 3000);
+    Notice.notify('MISIÓN DIARIA CUMPLIDA', [m.text, `Recompensa: +${m.reward} cristales`], '#5fffb0');
+    Notice.flush();
   }
 }
 
@@ -270,6 +272,7 @@ function render() {
   st.base.powerScale = 1.06 ** (P.hunterLevel(st) - 1);
   Base.tick(st.base);
   ({ inicio: renderHome, cazador: renderHunterTab, fuerza: renderStrength, base: renderBase, liga: renderLeague, ajustes: renderSettings })[currentTab]();
+  iconize($('#tab-' + currentTab));
 }
 
 function renderHunterTab() {
@@ -281,7 +284,6 @@ function renderHunterTab() {
 
 // ---------- Inicio ----------
 function renderHome() {
-  const heroArt = artUrl('inicio', 'cazador');
   const rank = P.hunterRank(st);
   const hl = P.hunterLevel(st);
   const nextRank = P.rankFor(rank.to);
@@ -300,13 +302,13 @@ function renderHome() {
     </div>`;
 
   $('#tab-inicio').innerHTML = `
-    <div class="header${heroArt ? ' hero' : ''}">
-      ${heroArt ? `<div class="hero-img" style="background-image:url(${heroArt})"></div>` : ''}
+    <div class="header${heroLayers(rank) ? ' hero' : ''}">
+      ${heroLayers(rank)}
       <div>
         <div class="logo">PORTALES</div>
         <div class="hunter-name">${esc(st.name)} · Nivel ${hl.toFixed(1).replace('.', ',')}</div>
       </div>
-      <div class="rank-badge ${rank.short.length > 2 ? 'long' : ''}" style="--rc:${rank.color}" data-go="cazador">${rank.short}</div>
+      <div class="rank-badge ${rank.short.length > 2 ? 'long' : ''}${rank.index >= 5 ? ' top' : ''}" data-r="${rank.id}" style="--rc:${rank.color};--ri:${rank.index}" data-go="cazador">${rank.short}</div>
     </div>
 
     ${sessionCard()}
@@ -635,6 +637,7 @@ async function keepAwake(on) {
 // Antes de pelear, la cinemática de entrada al portal (se saltea con un toque).
 let entering = false;
 async function startFight(testMode) {
+  hudLastHp = null;
   if (!pendingPortal || entering) return;
   if (st.settings.cinematics) {
     entering = true;
@@ -735,9 +738,13 @@ function updateHud(f, now) {
     sk.charge != null ? `<button data-skill="charge" class="${sk.charge === 'lista' ? 'on' : sk.charge === 'disponible' ? 'ready' : ''}">💥<small>${typeof sk.charge === 'number' ? sk.charge + 's' : sk.charge === 'lista' ? '¡YA!' : 'guardia'}</small></button>` : '',
     sk.fury != null ? `<button data-skill="fury" class="${sk.fury === 'activa' ? 'on' : sk.fury === 'disponible' ? 'ready' : ''}">🔥<small>${typeof sk.fury === 'number' ? sk.fury + 's' : sk.fury === 'activa' ? 'activa' : '2 sent.'}</small></button>` : '',
   ].join('');
-  $('#hud-boss-bar').style.width = `${(f.bossHp / f.bossMax) * 100}%`;
+  const bossPct = (f.bossHp / f.bossMax) * 100;
+  $('#hud-boss-bar').style.width = `${bossPct}%`;
+  ghostBar($('#hud-boss-ghost'), bossPct, f.enemy);
   $('#hud-boss-hp').textContent = `${S.fmt(f.bossHp)} / ${S.fmt(f.bossMax)}`;
   $('#hud-hp').style.width = `${f.hp}%`;
+  if (f.hp < (hudLastHp ?? f.hp)) { const box = $('.me-box'); box.classList.remove('hurt'); void box.offsetWidth; box.classList.add('hurt'); }
+  hudLastHp = f.hp;
   $('#hud-hp-n').textContent = f.hp;
   const comboEl = $('#hud-combo'), comboTxt = f.combo >= 2 ? `Combo x${f.combo}` : '';
   if (comboEl.textContent !== comboTxt) {
@@ -950,11 +957,14 @@ function endFight(sum) {
     <p class="muted small" style="text-align:center">${isRaid && !raidLoot ? 'La base sigue sin producir hasta que frenes la oleada.' : 'Tu base produce el doble durante 2 horas.'}</p>
     <button class="btn primary" id="btn-results-ok">${session ? (session.steps[session.idx + 1] ? `Siguiente: ${esc(session.steps[session.idx + 1].label)} →` : 'Ver resumen de la sesión') : 'Continuar'}</button>
   `;
+  iconize($('#results-inner'));
+  if (up.ups.length) Notice.notify('SUBISTE DE NIVEL', up.ups.map((x) => x.replace(/^\S+ /, '')), '#4fc3ff');
   $('#results').classList.remove('hidden');
   countUp('#results-inner .kv b');
   if (up.rankUp && st.settings.cinematics) Cine.rankUp(P.hunterRank(st));
   $('#btn-results-ok').addEventListener('click', () => {
     $('#results').classList.add('hidden');
+    Notice.flush();
     if (session) { showTab('inicio'); nextStep(); return; }
     showTab('inicio');
   });
@@ -1004,7 +1014,7 @@ function completeSet(plan, id, verified) {
     const up = addStats({ fuerza: verified ? 12 : 8 });
     addToSession({ fuerza: up.real.fuerza, sets: 1 });
     logDay({ sets: 1 });
-    if (up.ups.length) setTimeout(() => toast('✨ ' + up.ups.join(' · '), 2500), 400);
+    if (up.ups.length) { Notice.notify('SUBISTE DE NIVEL', up.ups.map((x) => x.replace(/^\S+ /, '')), '#4fc3ff'); Notice.flush(); }
     S.markTrained();
     sfx.coin();
     const allDone = st.strength.done.length >= total;
@@ -1136,7 +1146,8 @@ function renderBase() {
   // Mapa de la base: una casilla por edificio, más grande y brillante cuanto más nivel tiene.
   const scene = Object.entries(Base.BUILDINGS).map(([id, d]) => {
     const l = b.lv[id] || 0;
-    return `<div class="tile ${l ? '' : 'empty'}" title="${d.name}"><span style="font-size:${l ? Math.min(34, 20 + l) : 18}px">${l ? d.icon : '·'}</span>${l ? `<i>${l}</i>` : ''}</div>`;
+    const art = l && artUrl('base', id);
+    return `<div class="tile ${l ? `on b-${id}` : 'empty'}${art ? ' art' : ''}" title="${d.name}" style="--lv:${Math.min(l, 10)}">${art ? `<img src="${art}" alt="">` : `<span style="font-size:${l ? Math.min(34, 20 + l) : 18}px">${l ? d.icon : '·'}</span>`}${l ? '<em class="fx"></em><em class="fx f2"></em>' : ''}${l ? `<i>${l}</i>` : ''}</div>`;
   }).join('') + Array.from({ length: Math.min(4, b.lv.drones) }, (_, i) => `<span class="drone" style="left:${10 + i * 22}%;top:${6 + (i % 2) * 30}px;animation-delay:${i * 1.3}s">🛸</span>`).join('');
 
   $('#tab-base').innerHTML = `
@@ -1359,7 +1370,28 @@ function countUp(sel) {
   });
 }
 
+// Daño fantasma: un tramo claro que se queda atrás y se vacía lento después del golpe.
+let hudLastHp = null;
+function ghostBar(el, pct, enemy) {
+  const g = el._g ||= { pct, enemy, holdUntil: 0 };
+  const now = performance.now();
+  if (enemy !== g.enemy || pct > g.pct) { g.enemy = enemy; g.pct = pct; g.holdUntil = 0; } // enemigo nuevo: se llena de una
+  else if (pct < g.pct) {
+    if (!g.holdUntil) g.holdUntil = now + 350;
+    if (now > g.holdUntil) g.pct = Math.max(pct, g.pct - (g.pct - pct) * 0.08 - 0.15);
+  } else g.holdUntil = 0;
+  if (Math.abs(g.pct - pct) < 0.2) { g.pct = pct; g.holdUntil = 0; }
+  el.style.width = `${g.pct}%`;
+}
+
 // ---------- Arranque ----------
+Notice.setGate(() => !fight && $('#results').classList.contains('hidden') && !Cine.isPlaying());
+iconize($('#nav'));
+// Cualquier parte que se redibuje sola (pestañas de Cazador, contadores) también recibe los íconos.
+for (const el of [$('#tabs'), $('#results-inner')]) {
+  let pend = false;
+  new MutationObserver(() => { if (pend) return; pend = true; queueMicrotask(() => { pend = false; iconize(el); }); }).observe(el, { childList: true, subtree: true });
+}
 checkWeekReward();
 render();
 
