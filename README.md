@@ -1,0 +1,25 @@
+# Portales · Entrená peleando
+
+Juego de navegador para entrenar en casa sin hacer ruido. Apoyás el celu a unos 2 metros, hacés sombra de boxeo y la cámara detecta cada golpe para pegarle a un jefe. Cuando el jefe ataca, esquivás con una sentadilla o subís la guardia.
+
+## Qué tiene
+- **Pelea contra jefes** con la cámara (MediaPipe Pose, corre en el teléfono, no se sube ningún video).
+- **3 portales por día**, con jefes que se ajustan a tu rendimiento.
+- **Stats reales**: fuerza, resistencia y velocidad suben con lo que hacés.
+- **Misión diaria**, **racha** (podés descansar un día) y **liga semanal** contra cazadores rivales.
+- **Misión de fuerza** con ejercicios silenciosos (colchoneta y silla).
+- **Base** que se automatiza y produce recursos mientras no jugás.
+
+## Cómo probarlo en la computadora
+Cualquier servidor estático sirve, por ejemplo:
+
+```
+python3 -m http.server 8000
+```
+
+y abrí `http://localhost:8000`. En el modo de prueba: J/K para golpear, S para agacharte y G para la guardia.
+
+La cámara solo funciona en `https` o en `localhost`.
+
+## Créditos
+- Detección de pose: [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) 1.3.0 (Apache 2.0), incluida en `vendor/` junto con el modelo `pose_landmarker_lite`.

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0a0714">
+  <meta name="description" content="Juego para entrenar en casa: peleás contra jefes haciendo sombra de boxeo frente a la cámara.">
+  <title>Portales · Entrená peleando</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon.svg">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Pantallas con barra inferior -->
+    <main id="tabs">
+      <section id="tab-inicio" class="tab active"></section>
+      <section id="tab-fuerza" class="tab"></section>
+      <section id="tab-base" class="tab"></section>
+      <section id="tab-liga" class="tab"></section>
+      <section id="tab-ajustes" class="tab"></section>
+    </main>
+
+    <nav id="nav">
+      <button data-tab="inicio" class="active"><span>🏠</span>Inicio</button>
+      <button data-tab="fuerza"><span>💪</span>Fuerza</button>
+      <button data-tab="base"><span>🏭</span>Base</button>
+      <button data-tab="liga"><span>🏆</span>Liga</button>
+      <button data-tab="ajustes"><span>⚙️</span>Ajustes</button>
+    </nav>
+
+    <!-- Preparación de la cámara -->
+    <section id="setup" class="overlay hidden">
+      <div class="setup-inner">
+        <button class="close" id="setup-close" aria-label="Volver">✕</button>
+        <h2 id="setup-title">Preparate</h2>
+        <p id="setup-boss" class="muted"></p>
+        <div class="cam-wrap big">
+          <video id="video" playsinline muted></video>
+          <canvas id="skeleton"></canvas>
+          <div id="cam-msg" class="cam-msg">La cámara está apagada</div>
+        </div>
+        <ol class="howto">
+          <li>Apoyá el celu de pie a unos 2 metros, a la altura del pecho.</li>
+          <li>Tienen que verse tu cabeza, tus brazos y tu cintura.</li>
+          <li>Ponete en guardia y quedate quieto 2 segundos para calibrar.</li>
+        </ol>
+        <div id="setup-status" class="status"></div>
+        <button id="btn-cam" class="btn primary">Activar cámara</button>
+        <button id="btn-start" class="btn primary hidden">¡Entrar al portal!</button>
+        <button id="btn-test" class="btn ghost">Jugar sin cámara (modo prueba)</button>
+      </div>
+    </section>
+
+    <!-- Pelea -->
+    <section id="fight" class="overlay hidden">
+      <canvas id="arena"></canvas>
+      <div class="hud">
+        <div class="hud-top">
+          <div class="boss-box">
+            <div class="boss-name" id="hud-boss"></div>
+            <div class="bar boss"><i id="hud-boss-bar"></i></div>
+            <div class="boss-hp" id="hud-boss-hp"></div>
+          </div>
+          <div class="cam-wrap small" id="fight-cam"></div>
+        </div>
+        <div class="hud-mid">
+          <div class="combo" id="hud-combo"></div>
+          <div class="pps" id="hud-pps"></div>
+        </div>
+        <div class="hud-bottom">
+          <div class="me-box">
+            <div class="row"><span>VIDA</span><span id="hud-hp-n">100</span></div>
+            <div class="bar me"><i id="hud-hp"></i></div>
+          </div>
+          <div class="timer-box">
+            <div id="hud-round">RONDA 1</div>
+            <div id="hud-time" class="time">0:00</div>
+          </div>
+          <button id="btn-quit" class="mini">Salir</button>
+        </div>
+        <div id="test-pad" class="test-pad hidden">
+          <button data-k="punch-left">👊 Izq</button>
+          <button data-k="duck">⬇ Agacharse</button>
+          <button data-k="guard">🛡 Guardia</button>
+          <button data-k="punch-right">Der 👊</button>
+        </div>
+      </div>
+      <div id="rest" class="rest hidden">
+        <h2>Descanso</h2>
+        <div class="time" id="rest-time">0:20</div>
+        <p>💧 Tomá agua y respirá. Hace calor: si te mareás, pará.</p>
+        <div id="rest-stats" class="rest-stats"></div>
+        <button id="btn-skip-rest" class="btn ghost">Estoy listo</button>
+      </div>
+    </section>
+
+    <!-- Resultados -->
+    <section id="results" class="overlay hidden">
+      <div class="results-inner" id="results-inner"></div>
+    </section>
+
+    <!-- Descanso entre series de fuerza -->
+    <section id="set-rest" class="overlay hidden">
+      <div class="setup-inner center">
+        <h2>Descanso</h2>
+        <div class="time huge" id="set-rest-time">1:00</div>
+        <p id="set-rest-next" class="muted"></p>
+        <button id="btn-set-rest-skip" class="btn primary">Seguir</button>
+      </div>
+    </section>
+
+    <div id="toast" class="toast hidden"></div>
+  </div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

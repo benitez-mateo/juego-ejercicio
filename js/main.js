@@ -1,0 +1,671 @@
+// Interfaz del juego: pantallas, recompensas y conexión entre la cámara, la pelea y la base.
+import * as S from './state.js';
+import * as Base from './base.js';
+import { todaysPortals, todaysMission, missionProgress, todaysStrength } from './content.js';
+import { standings, myPosition, lastWeekResult, ago, WEEK_REWARDS } from './league.js';
+import { Fight } from './fight.js';
+import { sfx, unlock, configure as configureAudio, vibrate } from './audio.js';
+import { framingHint, isGuard } from './detectors.js';
+
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let st = S.load();
+if (!st.base) st.base = Base.newBase();
+Base.tick(st.base);
+S.save();
+configureAudio({ sound: st.settings.sound, voice: st.settings.voice });
+
+let currentTab = 'inicio';
+let tracker = null; // se carga cuando hace falta (pose.js trae MediaPipe)
+let poseMod = null;
+let fight = null;
+let pendingPortal = null;
+
+// ---------- Utilidades ----------
+function toast(msg, ms = 2200) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.add('hidden'), ms);
+}
+
+function lv(stat) { return S.statLevel(st.stats[stat]); }
+
+function cleared() {
+  st.energy.cleared ||= [];
+  return st.energy.cleared;
+}
+
+function checkMission() {
+  const m = todaysMission();
+  const p = missionProgress(m, st.today);
+  if (!st.daily.claimed && p >= m.goal) {
+    st.daily.claimed = true;
+    st.base.res.cristales += m.reward;
+    S.save();
+    sfx.coin();
+    toast(`✅ Misión diaria cumplida: +${m.reward} 💎`, 3000);
+  }
+}
+
+// ---------- Navegación ----------
+document.querySelectorAll('#nav button').forEach((b) => b.addEventListener('click', () => {
+  unlock();
+  sfx.click();
+  showTab(b.dataset.tab);
+}));
+
+function showTab(name) {
+  currentTab = name;
+  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + name));
+  render();
+  window.scrollTo(0, 0);
+}
+
+function render() {
+  S.rollDay();
+  Base.tick(st.base);
+  ({ inicio: renderHome, fuerza: renderStrength, base: renderBase, liga: renderLeague, ajustes: renderSettings })[currentTab]();
+}
+
+// ---------- Inicio ----------
+function renderHome() {
+  const rank = S.rankOf(st.xp);
+  const next = S.nextRank(st.xp);
+  const left = S.energyLeft();
+  const portals = todaysPortals(st);
+  const m = todaysMission();
+  const mp = Math.min(m.goal, missionProgress(m, st.today));
+  const list = standings(st);
+  const pos = myPosition(list);
+  const boostOn = Date.now() < st.base.boostUntil;
+
+  const statRow = (key, label, icon) => `
+    <div class="stat">
+      <div class="row"><span>${icon} ${label}</span><span class="lv">Nv ${lv(key)}</span></div>
+      <div class="bar"><i style="width:${(S.statProgress(st.stats[key]) * 100).toFixed(0)}%"></i></div>
+    </div>`;
+
+  $('#tab-inicio').innerHTML = `
+    <div class="header">
+      <div>
+        <div class="logo">PORTALES</div>
+        <div class="hunter-name">${esc(st.name)} · ${S.fmt(st.xp)} XP</div>
+      </div>
+      <div class="rank-badge" style="--rc:${rank.color}">${rank.id}</div>
+    </div>
+
+    <div class="panel">
+      <div class="row small"><span>Cazador rango ${rank.id}</span><span class="muted">${next ? `${S.fmt(next.xp - st.xp)} XP para rango ${next.id}` : 'Rango máximo'}</span></div>
+      <div class="bar gold" style="margin-top:6px"><i style="width:${next ? ((st.xp - rank.xp) / (next.xp - rank.xp) * 100).toFixed(1) : 100}%"></i></div>
+    </div>
+
+    <div class="grid2">
+      <div class="panel">
+        <h3>Energía</h3>
+        <div class="energy-dots">${[0, 1, 2].map((i) => `<i class="${i < left ? 'on' : ''}"></i>`).join('')}</div>
+        <div class="small muted" id="energy-note">${left > 0 ? `${left} de ${S.MAX_ENERGY} portales hoy` : `Nuevos portales en <b id="cd">${S.fmtDuration(S.msToMidnight())}</b>`}</div>
+      </div>
+      <div class="panel">
+        <h3>Racha</h3>
+        <div class="big-num">🔥 ${st.streak.count}</div>
+        <div class="small muted">${st.streak.count ? 'Podés descansar 1 día sin perderla' : 'Entrená hoy para empezarla'}</div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:12px">
+      <h3>Misión diaria</h3>
+      <div class="row"><span>${esc(m.text)}</span><span class="pill ${st.daily.claimed ? 'green' : 'gold'}">${st.daily.claimed ? 'Cumplida' : `+${m.reward} 💎`}</span></div>
+      <div class="bar green" style="margin-top:8px"><i style="width:${(mp / m.goal * 100).toFixed(0)}%"></i></div>
+      <div class="small muted" style="margin-top:4px">${m.id === 'pps' ? mp.toFixed(1) : S.fmt(mp)} / ${m.goal}</div>
+    </div>
+
+    <h3 style="margin:16px 4px 8px;font-size:13px;letter-spacing:.12em;color:#9fd8ff">PORTALES DE HOY</h3>
+    ${portals.map((p, i) => {
+      const done = cleared().includes(i);
+      return `<button class="portal" data-portal="${i}" style="--pc:${p.tier.color}" ${done || left <= 0 ? 'disabled' : ''}>
+        <div class="orb"></div>
+        <div><b>${esc(p.boss.name)}</b><small>${p.tier.label} · ${S.fmt(p.hp)} de vida</small></div>
+        <span class="go">${done ? '✔' : left <= 0 ? '🔒' : 'ENTRAR'}</span>
+      </button>`;
+    }).join('')}
+
+    <div class="panel" style="margin-top:4px">
+      <h3>Estadísticas</h3>
+      ${statRow('fuerza', 'FUERZA', '💪')}
+      ${statRow('resistencia', 'RESISTENCIA', '🛡️')}
+      ${statRow('velocidad', 'VELOCIDAD', '⚡')}
+      <div class="row small muted" style="margin-top:8px"><span>Récord: ${st.records.bestPps.toFixed(1)} golpes/seg</span><span>Combo máx: ${st.records.maxCombo}</span></div>
+    </div>
+
+    <div class="grid2">
+      <div class="panel" data-go="liga" role="button">
+        <h3>Liga semanal</h3>
+        <div class="big-num">#${pos}</div>
+        <div class="small muted">de ${list.length} cazadores</div>
+      </div>
+      <div class="panel" data-go="base" role="button">
+        <h3>Base</h3>
+        <div class="big-num">💎 ${S.fmt(st.base.res.cristales)}</div>
+        <div class="small muted">${boostOn ? '⚡ Producción x2 activa' : 'Entrená para producir x2'}</div>
+      </div>
+    </div>
+  `;
+  document.querySelectorAll('[data-portal]').forEach((b) => b.addEventListener('click', () => { unlock(); openSetup(Number(b.dataset.portal)); }));
+  document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.go)));
+}
+
+// ---------- Preparación de la cámara ----------
+async function getPose() {
+  if (!poseMod) poseMod = await import('./pose.js');
+  return poseMod;
+}
+
+function openSetup(index) {
+  if (S.energyLeft() <= 0) return toast('No te queda energía hoy. Volvé mañana.');
+  const portals = todaysPortals(st);
+  pendingPortal = { ...portals[index], index };
+  $('#setup').classList.remove('hidden');
+  $('#setup-title').textContent = pendingPortal.boss.name;
+  $('#setup-boss').textContent = `${pendingPortal.tier.label} · ${S.fmt(pendingPortal.hp)} de vida · ${st.settings.rounds} rondas de ${st.settings.roundSec} s`;
+  $('#setup-status').textContent = '';
+  $('#btn-start').classList.add('hidden');
+  $('#btn-cam').classList.toggle('hidden', !!tracker?.running);
+  if (tracker?.running) attachSetupPreview();
+}
+
+$('#setup-close').addEventListener('click', () => {
+  $('#setup').classList.add('hidden');
+  stopCamera();
+});
+
+$('#btn-cam').addEventListener('click', async () => {
+  unlock();
+  const status = $('#setup-status');
+  try {
+    $('#btn-cam').disabled = true;
+    const P = await getPose();
+    tracker = tracker || new P.Tracker($('#video'));
+    await tracker.start((m) => { status.textContent = m; });
+    status.textContent = '';
+    $('#btn-cam').classList.add('hidden');
+    attachSetupPreview();
+  } catch (e) {
+    console.error(e);
+    status.textContent = e?.name === 'NotAllowedError'
+      ? 'No diste permiso para la cámara. Activalo en la configuración del navegador.'
+      : `No se pudo iniciar la cámara: ${e.message || e}`;
+  } finally {
+    $('#btn-cam').disabled = false;
+  }
+});
+
+let goodSince = 0;
+let lastImg = null;
+function attachSetupPreview() {
+  const canvas = $('#skeleton');
+  const ctx = canvas.getContext('2d');
+  const msg = $('#cam-msg');
+  goodSince = 0;
+  tracker.onFrame = (f) => {
+    lastImg = f.img;
+    const r = canvas.getBoundingClientRect();
+    if (canvas.width !== r.width) { canvas.width = r.width; canvas.height = r.height; }
+    poseMod.drawSkeleton(ctx, f.img, canvas.width, canvas.height);
+    const hint = framingHint(f.img);
+    if (hint) { msg.textContent = hint; goodSince = 0; $('#btn-start').classList.add('hidden'); return; }
+    const guard = isGuard(f.img);
+    if (!goodSince) goodSince = f.t;
+    if (!guard) { msg.textContent = '¡Te veo bien! Ahora ponete en guardia.'; goodSince = f.t; return; }
+    const held = f.t - goodSince;
+    msg.textContent = held > 1500 ? '¡Listo! Calibrado.' : 'Quedate en guardia…';
+    if (held > 1500 && $('#btn-start').classList.contains('hidden')) {
+      $('#btn-start').classList.remove('hidden');
+      sfx.coin();
+      vibrate(50);
+    }
+  };
+}
+
+$('#btn-start').addEventListener('click', () => startFight(false));
+$('#btn-test').addEventListener('click', () => { unlock(); startFight(true); });
+
+function stopCamera() {
+  if (tracker) { tracker.stop(); tracker.onFrame = () => {}; }
+}
+
+// ---------- Pelea ----------
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch { /* no soportado */ }
+}
+
+function startFight(testMode) {
+  if (!pendingPortal) return;
+  const portal = pendingPortal;
+  st.energy.used += 1;
+  S.save();
+  $('#setup').classList.add('hidden');
+  $('#fight').classList.remove('hidden');
+  $('#rest').classList.add('hidden');
+  const useTest = testMode || st.settings.testMode || !tracker?.running;
+  $('#test-pad').classList.toggle('hidden', !useTest);
+  $('#hud-boss').textContent = portal.boss.name;
+
+  // Vista chica de la cámara durante la pelea
+  const camBox = $('#fight-cam');
+  camBox.innerHTML = '';
+  camBox.classList.toggle('hidden', useTest && !tracker?.running);
+  let skCtx = null;
+  if (tracker?.running) {
+    const v = $('#video');
+    camBox.appendChild(v);
+    const c = document.createElement('canvas');
+    camBox.appendChild(c);
+    skCtx = c.getContext('2d');
+  }
+
+  fight = new Fight({
+    portal,
+    settings: st.settings,
+    mods: { dmgMult: Base.damageBonus(st.base), fuerzaLvl: lv('fuerza'), velocidadLvl: lv('velocidad') },
+    canvas: $('#arena'),
+    hud: { update: updateHud, onRest: showRest },
+    onEnd: endFight,
+  });
+  if (tracker?.running) {
+    if (lastImg) fight.calibrate(lastImg);
+    tracker.onFrame = (f) => {
+      fight?.onPose(f);
+      const c = skCtx.canvas;
+      const r = c.getBoundingClientRect();
+      if (c.width !== Math.round(r.width)) { c.width = Math.round(r.width); c.height = Math.round(r.height); }
+      poseMod.drawSkeleton(skCtx, f.img, c.width, c.height, { left: fight && performance.now() - fight.punchL.lastFire < 150, right: fight && performance.now() - fight.punchR.lastFire < 150 });
+    };
+  }
+  keepAwake(true);
+}
+
+function updateHud(f, now) {
+  $('#hud-boss-bar').style.width = `${(f.bossHp / f.bossMax) * 100}%`;
+  $('#hud-boss-hp').textContent = `${S.fmt(f.bossHp)} / ${S.fmt(f.bossMax)}`;
+  $('#hud-hp').style.width = `${f.hp}%`;
+  $('#hud-hp-n').textContent = f.hp;
+  $('#hud-combo').textContent = f.combo >= 2 ? `Combo x${f.combo}` : '';
+  $('#hud-pps').textContent = f.stats.punches ? `Golpes: ${f.stats.punches} · Récord ${f.stats.bestPps.toFixed(1)}/s` : '';
+  const left = Math.max(0, f.phaseEnd - now);
+  $('#hud-round').textContent = f.phase === 'countdown' ? 'PREPARATE' : `RONDA ${f.round}/${f.settings.rounds}`;
+  $('#hud-time').textContent = S.fmtDuration(left + 999);
+  if (f.phase === 'rest') {
+    $('#rest-time').textContent = S.fmtDuration(left + 999);
+  }
+}
+
+function showRest(on, f) {
+  $('#rest').classList.toggle('hidden', !on);
+  if (on) {
+    $('#rest-stats').innerHTML = `
+      <div><b>${f.stats.punches}</b>golpes</div>
+      <div><b>${f.stats.maxCombo}</b>combo máx</div>
+      <div><b>${f.stats.bestPps.toFixed(1)}</b>golpes/seg</div>
+      <div><b>${Math.round((1 - f.bossHp / f.bossMax) * 100)}%</b>daño al jefe</div>`;
+  }
+}
+
+$('#btn-skip-rest').addEventListener('click', () => fight?.skipRest());
+$('#btn-quit').addEventListener('click', () => {
+  if (!fight) return;
+  if (confirm('¿Salir de la pelea? Vas a perder el portal y no ganás recompensas.')) fight.finish('quit');
+});
+
+// Botones y teclado del modo prueba
+document.querySelectorAll('#test-pad button').forEach((b) => b.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  const [kind, side] = b.dataset.k.split('-');
+  fight?.input(kind, side);
+}));
+window.addEventListener('keydown', (e) => {
+  if (!fight || e.repeat) return;
+  const k = e.key.toLowerCase();
+  if (k === 'j' || k === 'arrowleft') fight.input('punch', 'left');
+  if (k === 'k' || k === 'arrowright') fight.input('punch', 'right');
+  if (k === 's' || k === 'arrowdown') fight.input('duck');
+  if (k === 'g' || k === 'arrowup') fight.input('guard');
+});
+
+// ---------- Recompensas ----------
+function endFight(sum) {
+  const f = fight;
+  fight = null;
+  keepAwake(false);
+  $('#fight').classList.add('hidden');
+  // Devolver el video a la pantalla de preparación y apagar la cámara
+  $('.cam-wrap.big').prepend($('#video'));
+  stopCamera();
+
+  if (sum.result === 'quit') {
+    S.save();
+    render();
+    return toast('Saliste del portal.');
+  }
+
+  const tier = sum.portal.tier;
+  const win = sum.result === 'win';
+  const prev = { ...st.records };
+
+  const xp = Math.round(sum.damage / 8 + (win ? 150 * tier.reward : 0));
+  const cristales = Math.round((win ? 14 : 4) * tier.reward + sum.punches / 40);
+  const chatarra = Math.round(sum.punches * 0.6 + sum.squats * 3);
+  const gain = {
+    resistencia: Math.round(sum.punches * 0.4 + sum.activeSec * 0.5),
+    velocidad: Math.round(sum.burstPps * 25 + sum.bestPps * 10 + sum.maxCombo * 0.6),
+    fuerza: Math.round(sum.squats * 3 + sum.dodges * 2 + sum.blocks),
+  };
+
+  st.xp += xp;
+  for (const k of Object.keys(gain)) st.stats[k] += gain[k];
+  st.base.res.cristales += cristales;
+  st.base.res.chatarra += chatarra;
+  Base.boost(st.base, 2);
+
+  const r = st.records;
+  r.bestPps = Math.max(r.bestPps, sum.bestPps);
+  r.maxPunches = Math.max(r.maxPunches, sum.punches);
+  r.maxCombo = Math.max(r.maxCombo, sum.maxCombo);
+  r.bestDamage = Math.max(r.bestDamage, sum.damage);
+  r.totalPunches += sum.punches;
+  r.totalSquats += sum.squats;
+  if (win) r.bossesDefeated += 1;
+
+  if (win) cleared().push(sum.portal.index);
+  // Para la dificultad: guardamos el daño de las peleas en las que llegaste al final.
+  if (win || sum.result === 'escape') {
+    st.recentDamage.push(win ? Math.max(sum.damage, sum.bossMax) : sum.damage);
+    st.recentDamage = st.recentDamage.slice(-8);
+  }
+  st.week.damage += sum.damage;
+  const t = st.today;
+  t.punches += sum.punches; t.squats += sum.squats; t.damage += sum.damage;
+  t.maxCombo = Math.max(t.maxCombo, sum.maxCombo);
+  t.bestPps = Math.max(t.bestPps, sum.burstPps);
+  if (win) t.wins += 1;
+  S.markTrained();
+  st.history.push({ d: Date.now(), boss: sum.portal.boss.name, result: sum.result, punches: sum.punches, damage: sum.damage });
+  st.history = st.history.slice(-60);
+  S.save();
+  checkMission();
+
+  const records = [];
+  if (sum.bestPps > prev.bestPps && prev.bestPps > 0) records.push(`Velocidad: ${sum.bestPps.toFixed(1)} golpes/seg`);
+  if (sum.maxCombo > prev.maxCombo && prev.maxCombo > 0) records.push(`Combo: x${sum.maxCombo}`);
+  if (sum.punches > prev.maxPunches && prev.maxPunches > 0) records.push(`Golpes en una pelea: ${sum.punches}`);
+
+  const title = { win: '¡VICTORIA!', escape: 'EL JEFE ESCAPÓ', lose: 'CAÍSTE' }[sum.result];
+  const color = { win: 'var(--gold)', escape: 'var(--violet)', lose: 'var(--red)' }[sum.result];
+  const pct = Math.round((1 - sum.bossLeft / sum.bossMax) * 100);
+  $('#results-inner').innerHTML = `
+    <div class="result-title" style="color:${color}">${title}</div>
+    <div class="result-sub">${esc(sum.portal.boss.name)} · ${pct}% de daño</div>
+    ${records.map((x) => `<div class="record">🏅 ¡Nuevo récord! ${esc(x)}</div>`).join('')}
+    <div class="kv">
+      <div><small>Golpes</small><b>${sum.punches}</b></div>
+      <div><small>Daño</small><b>${S.fmt(sum.damage)}</b></div>
+      <div><small>Combo máx</small><b>x${sum.maxCombo}</b></div>
+      <div><small>Golpes/seg</small><b>${sum.bestPps.toFixed(1)}</b></div>
+      <div><small>Esquivas</small><b>${sum.dodges}</b></div>
+      <div><small>Bloqueos</small><b>${sum.blocks}</b></div>
+      <div><small>Sentadillas</small><b>${sum.squats}</b></div>
+      <div><small>Golpes recibidos</small><b>${sum.hitsTaken}</b></div>
+    </div>
+    <div class="rewards">
+      <span class="pill gold">+${S.fmt(xp)} XP</span>
+      <span class="pill">+${cristales} 💎</span>
+      <span class="pill">+${chatarra} 🔩</span>
+      <span class="pill green">💪 +${gain.fuerza}</span>
+      <span class="pill green">🛡️ +${gain.resistencia}</span>
+      <span class="pill green">⚡ +${gain.velocidad}</span>
+    </div>
+    <p class="muted small" style="text-align:center">Tu base produce el doble durante 2 horas.</p>
+    <button class="btn primary" id="btn-results-ok">Continuar</button>
+  `;
+  $('#results').classList.remove('hidden');
+  $('#btn-results-ok').addEventListener('click', () => {
+    $('#results').classList.add('hidden');
+    showTab('inicio');
+  });
+}
+
+// ---------- Fuerza ----------
+let setRestTimer = null;
+function renderStrength() {
+  const plan = todaysStrength(st, lv('fuerza'));
+  const done = st.strength.done;
+  const countFor = (id) => done.filter((x) => x === id).length;
+  const total = plan.reduce((a, e) => a + e.sets, 0);
+  const finished = done.length >= total;
+  $('#tab-fuerza').innerHTML = `
+    <div class="header"><div><div class="logo">FUERZA</div><div class="hunter-name">Entrenamiento del día · Nivel de fuerza ${lv('fuerza')}</div></div></div>
+    <div class="panel">
+      <h3>Misión de fuerza</h3>
+      <p class="small muted" style="margin-top:0">Sin saltos ni ruido. Usá la colchoneta y la silla. No gasta energía: podés hacerla aunque no te queden portales.</p>
+      ${plan.map((e) => {
+        const n = countFor(e.id);
+        return `<div class="ex">
+          <div class="row"><b>${esc(e.name)}</b><span class="pill">${e.target} ${e.unit === 'seg' ? 'seg' : 'reps'}</span></div>
+          <p>${esc(e.tip)}</p>
+          <div class="sets">${Array.from({ length: e.sets }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}
+            <button class="btn ${n >= e.sets ? 'ghost' : 'primary'}" data-set="${e.id}" ${n >= e.sets ? 'disabled' : ''}>${n >= e.sets ? 'Listo' : 'Serie hecha'}</button>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+    <div class="panel">
+      <div class="row"><span>${finished ? '¡Misión de fuerza completa!' : `${done.length} de ${total} series`}</span><span class="pill ${st.strength.claimed ? 'green' : 'gold'}">${st.strength.claimed ? 'Cobrado' : '+15 💎 +40 🔩'}</span></div>
+      <div class="bar green" style="margin-top:8px"><i style="width:${(done.length / total) * 100}%"></i></div>
+    </div>
+    <p class="small muted">Cada serie suma XP de FUERZA. Si una serie te sale muy fácil, el nivel sube y las repeticiones crecen solas.</p>
+  `;
+  document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => {
+    unlock();
+    const id = b.dataset.set;
+    st.strength.done.push(id);
+    st.stats.fuerza += 8;
+    st.xp += 10;
+    S.markTrained();
+    sfx.coin();
+    const allDone = st.strength.done.length >= total;
+    if (allDone && !st.strength.claimed) {
+      st.strength.claimed = true;
+      st.stats.fuerza += 40;
+      st.base.res.cristales += 15;
+      st.base.res.chatarra += 40;
+      Base.boost(st.base, 1);
+      toast('💪 ¡Misión de fuerza completa! +15 💎 +40 🔩', 3000);
+    }
+    S.save();
+    renderStrength();
+    if (!allDone) startSetRest(plan, id);
+  }));
+}
+
+function startSetRest(plan, lastId) {
+  const ex = plan.find((e) => e.id === lastId);
+  const remaining = ex.sets - st.strength.done.filter((x) => x === lastId).length;
+  const nextEx = remaining > 0 ? ex : plan.find((e) => st.strength.done.filter((x) => x === e.id).length < e.sets);
+  $('#set-rest-next').textContent = nextEx ? `Siguiente: ${nextEx.name} (${nextEx.target} ${nextEx.unit === 'seg' ? 'seg' : 'reps'})` : '';
+  $('#set-rest').classList.remove('hidden');
+  const end = Date.now() + 60000;
+  clearInterval(setRestTimer);
+  const tickFn = () => {
+    const left = end - Date.now();
+    $('#set-rest-time').textContent = S.fmtDuration(left + 999);
+    if (left <= 0) { clearInterval(setRestTimer); sfx.bell(); vibrate(200); }
+  };
+  tickFn();
+  setRestTimer = setInterval(tickFn, 250);
+}
+$('#btn-set-rest-skip').addEventListener('click', () => { clearInterval(setRestTimer); $('#set-rest').classList.add('hidden'); });
+
+// ---------- Base ----------
+let baseTimer = null;
+function renderBase() {
+  const b = st.base;
+  const r = Base.rates(b);
+  const boostLeft = b.boostUntil - Date.now();
+  const scene = Object.entries(b.lv).filter(([, l]) => l > 0).map(([id], i) => `<span class="bld" style="left:${8 + i * 15}%">${Base.BUILDINGS[id].icon}</span>`).join('')
+    + Array.from({ length: Math.min(4, b.lv.drones) }, (_, i) => `<span class="drone" style="left:${10 + i * 20}%;top:${12 + (i % 2) * 18}px;animation-delay:${i * 1.3}s">🛸</span>`).join('');
+
+  $('#tab-base').innerHTML = `
+    <div class="header"><div><div class="logo">BASE</div><div class="hunter-name">Produce sola hasta ${Base.offlineCapHours(b)} h mientras no estás</div></div></div>
+    <div class="res-bar">
+      ${Object.entries(Base.RES).map(([k, v]) => `<div>${v.icon} ${v.name}<b id="res-${k}">${S.fmt(b.res[k])}</b></div>`).join('')}
+    </div>
+    <div class="base-scene">${scene}</div>
+    <div class="panel">
+      <div class="row small"><span>🔩 ${(r.chatarra * 60).toFixed(1)}/min · ⚡ ${(r.energia * 60).toFixed(1)}/min${r.piezas ? ` · 🧩 hasta ${(r.piezas * 60).toFixed(1)}/min` : ''}</span></div>
+      <div class="small" style="margin-top:6px;color:${boostLeft > 0 ? 'var(--green)' : 'var(--muted)'}">${boostLeft > 0 ? `⚡ Producción x2 por ${S.fmtDuration(boostLeft)} más` : 'Pelear o completar la misión de fuerza activa la producción x2.'}</div>
+      <button class="btn" id="btn-scavenge">🔍 Buscar chatarra a mano</button>
+    </div>
+    ${Object.entries(Base.BUILDINGS).map(([id, d]) => {
+      const lock = !Base.unlocked(b, id);
+      const cost = Base.costOf(b, id);
+      const afford = Base.canAfford(b, cost);
+      const costTxt = Object.entries(cost).map(([k, v]) => `${Base.RES[k].icon}${S.fmt(v)}`).join(' ');
+      return `<div class="panel building ${lock ? 'locked' : ''}">
+        <div class="ico">${d.icon}</div>
+        <div class="info"><b>${d.name}</b> <span class="muted small">Nv ${b.lv[id]}</span><small>${lock ? 'Requiere ' + Base.reqText(id) : d.desc}</small></div>
+        <button class="up" data-up="${id}" ${lock || !afford ? 'disabled' : ''}>${b.lv[id] ? 'Mejorar' : 'Construir'}<br>${costTxt}</button>
+      </div>`;
+    }).join('')}
+    <p class="small muted">Los 💎 cristales solo se ganan entrenando. Las mejoras grandes los necesitan.</p>
+  `;
+  $('#btn-scavenge').addEventListener('click', () => { unlock(); const n = Base.scavenge(b); sfx.click(); S.save(); toast(`+${n} 🔩`, 700); refreshRes(); });
+  document.querySelectorAll('[data-up]').forEach((btn) => btn.addEventListener('click', () => {
+    unlock();
+    Base.tick(b);
+    if (Base.upgrade(b, btn.dataset.up)) { sfx.coin(); S.save(); renderBase(); } else toast('Te faltan recursos.');
+  }));
+  clearInterval(baseTimer);
+  baseTimer = setInterval(() => {
+    if (currentTab !== 'base') return clearInterval(baseTimer);
+    Base.tick(b);
+    refreshRes();
+    S.save();
+  }, 1000);
+}
+
+function refreshRes() {
+  for (const k of Object.keys(Base.RES)) {
+    const el = $('#res-' + k);
+    if (el) el.textContent = S.fmt(st.base.res[k]);
+  }
+  document.querySelectorAll('[data-up]').forEach((btn) => {
+    const id = btn.dataset.up;
+    btn.disabled = !Base.unlocked(st.base, id) || !Base.canAfford(st.base, Base.costOf(st.base, id));
+  });
+}
+
+// ---------- Liga ----------
+function renderLeague() {
+  const list = standings(st);
+  const pos = myPosition(list);
+  const end = S.weekStart().getTime() + 7 * 86400000;
+  $('#tab-liga').innerHTML = `
+    <div class="header"><div><div class="logo">LIGA SEMANAL</div><div class="hunter-name">Termina en ${S.fmtDuration(end - Date.now())} · Puntos = daño total de la semana</div></div></div>
+    <div class="panel">
+      <div class="row"><span>Tu puesto</span><span class="big-num">#${pos}</span></div>
+      <div class="small muted">Premios: 1° ${WEEK_REWARDS[1]} 💎 · 2° ${WEEK_REWARDS[2]} 💎 · 3° ${WEEK_REWARDS[3]} 💎 · top 10: 20 💎</div>
+    </div>
+    <div class="panel" style="padding:6px">
+      ${list.map((p, i) => `<div class="league-row ${p.me ? 'me' : ''} ${i < 3 ? 'top' : ''}">
+        <div class="pos">${i + 1}</div>
+        <div><span class="rk" style="color:${S.RANKS.find((r) => r.id === p.rank).color}">${p.rank}</span>${esc(p.name)}${p.me ? ' (vos)' : ''}<small>${p.me ? 'tu progreso' : ago(p.lastActive)}</small></div>
+        <div class="sc">${S.fmt(p.score)}</div>
+      </div>`).join('')}
+    </div>
+  `;
+}
+
+function checkWeekReward() {
+  const r = lastWeekResult(st);
+  if (!r) return;
+  st.week.rewardClaimedFor = r.weekId;
+  if (st.week.lastWeekDamage > 0) {
+    st.base.res.cristales += r.reward;
+    toast(`🏆 Terminaste la semana pasada en el puesto ${r.pos}: +${r.reward} 💎`, 4500);
+  }
+  S.save();
+}
+
+// ---------- Ajustes ----------
+function renderSettings() {
+  const s = st.settings;
+  const opt = (vals, cur, suf = '') => vals.map((v) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${v}${suf}</option>`).join('');
+  $('#tab-ajustes').innerHTML = `
+    <div class="header"><div><div class="logo">AJUSTES</div></div></div>
+    <div class="panel">
+      <h3>Cazador</h3>
+      <div class="field"><span>Nombre</span><input type="text" id="set-name" maxlength="16" value="${esc(st.name)}"></div>
+    </div>
+    <div class="panel">
+      <h3>Pelea</h3>
+      <div class="field"><span>Rondas</span><select id="set-rounds">${opt([2, 3, 4, 5], s.rounds)}</select></div>
+      <div class="field"><span>Duración de cada ronda</span><select id="set-roundSec">${opt([45, 60, 90, 120], s.roundSec, ' s')}</select></div>
+      <div class="field"><span>Descanso entre rondas</span><select id="set-restSec">${opt([15, 20, 30, 45], s.restSec, ' s')}</select></div>
+      <div class="field"><span>Sensibilidad de golpes</span><input type="range" id="set-sens" min="0.5" max="1.5" step="0.1" value="${s.sensitivity}"></div>
+      <div class="field"><span>Voz de avisos</span><input type="checkbox" id="set-voice" ${s.voice ? 'checked' : ''}></div>
+      <div class="field"><span>Sonidos</span><input type="checkbox" id="set-sound" ${s.sound ? 'checked' : ''}></div>
+      <div class="field"><span>Mostrar botones de prueba</span><input type="checkbox" id="set-test" ${s.testMode ? 'checked' : ''}></div>
+    </div>
+    <div class="panel">
+      <h3>Cómo jugar</h3>
+      <p class="small">Apoyá el celu a unos 2 metros, a la altura del pecho, y hacé sombra de boxeo. Cada golpe que detecta la cámara le pega al jefe.</p>
+      <p class="small">Cuando escuches <b>"Agachate"</b>, hacé una sentadilla. Cuando escuches <b>"Guardia"</b>, subí las dos manos a la cara. Si esquivás o bloqueás, tu daño sube por 3 segundos.</p>
+      <p class="small">En la <b>Ráfaga</b> tu daño se duplica: golpeá lo más rápido que puedas durante 8 segundos.</p>
+      <p class="small">Si la cámara cuenta golpes de más o de menos, ajustá la sensibilidad. En la computadora, el modo prueba usa J/K para golpear, S para agacharte y G para la guardia.</p>
+    </div>
+    <div class="panel">
+      <h3>Datos</h3>
+      <p class="small muted">Tu progreso se guarda en este navegador.</p>
+      <button class="btn" id="btn-reset" style="border-color:var(--red);color:var(--red)">Borrar todo el progreso</button>
+    </div>
+  `;
+  const bind = (id, fn) => $(id).addEventListener('change', (e) => { fn(e.target); S.save(); configureAudio({ sound: st.settings.sound, voice: st.settings.voice }); });
+  bind('#set-name', (el) => { st.name = el.value.trim() || 'Cazador'; });
+  bind('#set-rounds', (el) => { s.rounds = Number(el.value); });
+  bind('#set-roundSec', (el) => { s.roundSec = Number(el.value); });
+  bind('#set-restSec', (el) => { s.restSec = Number(el.value); });
+  bind('#set-sens', (el) => { s.sensitivity = Number(el.value); });
+  bind('#set-voice', (el) => { s.voice = el.checked; });
+  bind('#set-sound', (el) => { s.sound = el.checked; });
+  bind('#set-test', (el) => { s.testMode = el.checked; });
+  $('#btn-reset').addEventListener('click', () => {
+    if (!confirm('¿Seguro? Se borra todo tu progreso.')) return;
+    st = S.reset();
+    st.base = Base.newBase();
+    S.save();
+    toast('Progreso borrado');
+    showTab('inicio');
+  });
+}
+
+// ---------- Arranque ----------
+checkWeekReward();
+render();
+setInterval(() => {
+  if (currentTab === 'inicio' && !fight) {
+    const cd = $('#cd');
+    if (cd) {
+      const ms = S.msToMidnight();
+      cd.textContent = S.fmtDuration(ms);
+      if (ms < 1500) setTimeout(render, 2000);
+    }
+  }
+}, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !fight) render(); });

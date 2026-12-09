@@ -1,0 +1,11 @@
+{
+  "name": "Portales · Entrená peleando",
+  "short_name": "Portales",
+  "lang": "es",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0714",
+  "theme_color": "#0a0714",
+  "icons": [{ "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

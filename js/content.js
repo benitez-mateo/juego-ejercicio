@@ -1,0 +1,98 @@
+// Contenido del juego: jefes, portales del día, misiones y ejercicios de fuerza.
+import { rng, pick, dayKey, rankOf } from './state.js';
+
+export const BOSSES = [
+  { name: 'Caballero del Abismo', hue: 275, eye: '#ff3355', shape: 'knight' },
+  { name: 'Señor de las Ruinas', hue: 260, eye: '#c86bff', shape: 'golem' },
+  { name: 'Coloso de Obsidiana', hue: 220, eye: '#ff7a2f', shape: 'golem' },
+  { name: 'Verdugo Sin Rostro', hue: 300, eye: '#ff2d6f', shape: 'knight' },
+  { name: 'Bestia de Escarcha', hue: 195, eye: '#9ff3ff', shape: 'beast' },
+  { name: 'Rey Lobo de Ceniza', hue: 15, eye: '#ffd23f', shape: 'beast' },
+  { name: 'Centinela Mecánico', hue: 180, eye: '#4dffb8', shape: 'golem' },
+  { name: 'Espectro del Portal', hue: 250, eye: '#7df9ff', shape: 'knight' },
+  { name: 'Titán de Hierro Rojo', hue: 355, eye: '#ffe066', shape: 'golem' },
+  { name: 'Acechador Nocturno', hue: 285, eye: '#ff5ec4', shape: 'beast' },
+];
+
+const TIERS = [
+  { id: 'normal', label: 'Portal azul', mult: 0.9, reward: 1, color: '#4fb3ff' },
+  { id: 'duro', label: 'Portal violeta', mult: 1.05, reward: 1.35, color: '#a67bff' },
+  { id: 'elite', label: 'Portal rojo', mult: 1.2, reward: 1.8, color: '#ff4d6d' },
+];
+
+// Tres portales distintos cada día.
+export function todaysPortals(state) {
+  const r = rng('portales-' + dayKey());
+  const pool = [...BOSSES];
+  const out = [];
+  for (let i = 0; i < 3; i++) {
+    const idx = Math.floor(r() * pool.length);
+    const boss = pool.splice(idx, 1)[0];
+    out.push({ boss, tier: TIERS[i], hp: bossHp(state, TIERS[i].mult), rank: rankOf(state.xp).id });
+  }
+  return out;
+}
+
+// La vida del jefe se ajusta a tu rendimiento reciente, así siempre es un desafío parejo.
+export function bossHp(state, mult) {
+  const rec = state.recentDamage.slice(-5);
+  const avg = rec.length ? rec.reduce((a, b) => a + b, 0) / rec.length : 0;
+  const roundsFactor = (state.settings.rounds * state.settings.roundSec) / 180;
+  const base = Math.max(2600 * roundsFactor, avg * 1.05);
+  return Math.round((base * mult) / 50) * 50;
+}
+
+// Misión diaria (cambia cada día).
+const MISSIONS = [
+  (r) => { const n = pick(r, [150, 200, 250, 300]); return { id: 'punches', text: `Conectá ${n} golpes hoy`, goal: n, reward: 30 }; },
+  (r) => { const n = pick(r, [15, 20, 25, 30]); return { id: 'combo', text: `Llegá a un combo x${n}`, goal: n, reward: 30 }; },
+  (r) => { const n = pick(r, [10, 15, 20]); return { id: 'squats', text: `Esquivá ${n} ataques agachándote`, goal: n, reward: 30 }; },
+  () => ({ id: 'wins', text: 'Derrotá 2 jefes', goal: 2, reward: 40 }),
+  (r) => { const n = pick(r, [3, 3.5, 4]); return { id: 'pps', text: `Hacé ${n} golpes por segundo en una ráfaga`, goal: n, reward: 35 }; },
+];
+
+export function todaysMission() {
+  const r = rng('mision-' + dayKey());
+  return pick(r, MISSIONS)(r);
+}
+
+export function missionProgress(m, today) {
+  switch (m.id) {
+    case 'punches': return today.punches;
+    case 'combo': return today.maxCombo;
+    case 'squats': return today.squats;
+    case 'wins': return today.wins;
+    case 'pps': return today.bestPps;
+    default: return 0;
+  }
+}
+
+// Ejercicios de fuerza silenciosos (sin saltos). unit: 'reps' o 'seg'.
+export const EXERCISES = [
+  { id: 'flex', name: 'Flexiones', unit: 'reps', base: 12, group: 'empuje', tip: 'Bajá en 2 segundos, pecho casi al piso, cuerpo recto.' },
+  { id: 'flexdiam', name: 'Flexiones diamante', unit: 'reps', base: 8, group: 'empuje', tip: 'Manos juntas formando un rombo. Codos pegados.' },
+  { id: 'flexdecl', name: 'Flexiones con pies en la silla', unit: 'reps', base: 8, group: 'empuje', tip: 'Pies sobre la silla. Trabaja más el hombro y la parte alta del pecho.' },
+  { id: 'pike', name: 'Flexiones pike', unit: 'reps', base: 8, group: 'empuje', tip: 'Cadera bien arriba, como una V invertida. Bajá la cabeza hacia el piso.' },
+  { id: 'fondos', name: 'Fondos en la silla', unit: 'reps', base: 12, group: 'empuje', tip: 'Manos en el borde de la silla, bajá hasta 90° de codo.' },
+  { id: 'bulg', name: 'Sentadilla búlgara (por pierna)', unit: 'reps', base: 8, group: 'piernas', tip: 'Pie de atrás sobre la silla. Bajá lento, sin golpear la rodilla.' },
+  { id: 'sent313', name: 'Sentadilla lenta 3-1-3', unit: 'reps', base: 12, group: 'piernas', tip: '3 segundos para bajar, 1 abajo, 3 para subir.' },
+  { id: 'zancada', name: 'Zancada hacia atrás (por pierna)', unit: 'reps', base: 10, group: 'piernas', tip: 'Paso atrás suave, apoyando la punta sin hacer ruido.' },
+  { id: 'puente', name: 'Puente de glúteo a una pierna', unit: 'reps', base: 10, group: 'piernas', tip: 'Apretá el glúteo arriba 1 segundo.' },
+  { id: 'wallsit', name: 'Sentadilla isométrica en la pared', unit: 'seg', base: 40, group: 'piernas', tip: 'Espalda en la pared, rodillas a 90°.' },
+  { id: 'plancha', name: 'Plancha', unit: 'seg', base: 45, group: 'core', tip: 'Antebrazos en la colchoneta, abdomen y glúteos apretados.' },
+  { id: 'planchalat', name: 'Plancha lateral (por lado)', unit: 'seg', base: 30, group: 'core', tip: 'Cadera alta, cuerpo en línea recta.' },
+  { id: 'superman', name: 'Superman', unit: 'reps', base: 12, group: 'core', tip: 'Boca abajo, levantá brazos y piernas 2 segundos.' },
+  { id: 'hollow', name: 'Hollow hold', unit: 'seg', base: 25, group: 'core', tip: 'Boca arriba, zona lumbar pegada al piso, brazos y piernas estirados.' },
+];
+
+// Rutina de fuerza del día: un ejercicio de empuje, uno de piernas y uno de core, 3 series cada uno.
+export function todaysStrength(state, fuerzaLevel) {
+  const r = rng('fuerza-' + dayKey());
+  const by = (g) => EXERCISES.filter((e) => e.group === g);
+  const scale = 1 + (fuerzaLevel - 1) * 0.08;
+  return ['empuje', 'piernas', 'core'].map((g) => {
+    const e = pick(r, by(g));
+    const target = Math.round(e.base * scale);
+    return { ...e, target, sets: 3 };
+  });
+}
