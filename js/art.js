@@ -35,3 +35,21 @@ export function preloadFolder(folder) {
     if (!cache.has(url)) { const img = new Image(); img.src = url; cache.set(url, img); }
   });
 }
+
+// Retrato del cazador según el rango: E, D, C, B, A y S tienen su imagen; arriba de S se usa la de S con aura.
+const PORTRAITS = ['e', 'd', 'c', 'b', 'a', 's'];
+export function hunterPortrait(rank) {
+  for (let i = Math.min(rank.index ?? 0, 5); i >= 0; i--) {
+    const url = artUrl('inicio', 'cazador-' + PORTRAITS[i]);
+    if (url) return url;
+  }
+  return artUrl('inicio', 'cazador');
+}
+
+// Capas del retrato: imagen + aura que crece sola por encima de S.
+export function heroLayers(rank) {
+  const url = hunterPortrait(rank);
+  if (!url) return '';
+  const over = Math.max(0, (rank.index ?? 0) - 4); // S = 1, SS = 2, ...
+  return `<div class="hero-img" style="background-image:url(${url})"></div>${over ? `<div class="hero-aura" style="--ov:${over};--rc:${rank.color}"></div>` : ''}`;
+}

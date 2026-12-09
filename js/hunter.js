@@ -2,6 +2,7 @@
 import * as P from './progression.js';
 import { dayKey, statProgress } from './state.js';
 import { renderPhotos } from './photos.js';
+import { heroLayers } from './art.js';
 
 let view = 'resumen';
 let chartRange = 28;
@@ -12,9 +13,10 @@ export function renderHunter(el, ctx) {
   const hl = P.hunterLevel(st);
   const pts = P.skillPoints(st);
   el.innerHTML = `
-    <div class="header">
+    <div class="header${heroLayers(rank) ? ' hero small-hero' : ''}">
+      ${heroLayers(rank)}
       <div><div class="logo">CAZADOR</div><div class="hunter-name">${ctx.esc(st.name)} · Rango ${rank.label} · Nivel ${hl.toFixed(1).replace('.', ',')}</div></div>
-      <div class="rank-badge ${rank.short.length > 2 ? 'long' : ''}" style="--rc:${rank.color}">${rank.short}</div>
+      <div class="rank-badge ${rank.short.length > 2 ? 'long' : ''}${rank.index >= 5 ? ' top' : ''}" data-r="${rank.id}" style="--rc:${rank.color};--ri:${rank.index}">${rank.short}</div>
     </div>
     <div class="seg">
       <button data-v="resumen" class="${view === 'resumen' ? 'active' : ''}">Progreso</button>
@@ -83,9 +85,29 @@ function lastDays(st, n) {
   return out;
 }
 
+// Sin peleas todavía: una sola tarjeta con una curva de muestra y un botón para ir a pelear.
+function emptyCharts(el) {
+  el.innerHTML = `<div class="chart-empty">
+    <svg viewBox="0 0 320 110" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="ce-f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4fc3ff" stop-opacity=".25"/><stop offset="1" stop-color="#4fc3ff" stop-opacity="0"/></linearGradient></defs>
+      <path d="M0,95 C40,92 60,80 95,78 S150,60 185,55 S250,30 320,14 V110 H0 Z" fill="url(#ce-f)"/>
+      <path class="ce-line" d="M0,95 C40,92 60,80 95,78 S150,60 185,55 S250,30 320,14" fill="none" stroke="#4fc3ff" stroke-width="2.5" stroke-dasharray="6 6" vector-effect="non-scaling-stroke"/>
+      <circle cx="0" cy="95" r="5" fill="#ffe066"/>
+    </svg>
+    <b>Tu primera pelea empieza este gráfico</b>
+    <p class="small muted">Acá vas a ver tus golpes por día, tu velocidad, los minutos peleando y tu nivel de cazador.</p>
+    <button class="btn primary" id="ce-go">⚔️ Pelear ahora</button>
+  </div>`;
+  el.querySelector('#ce-go').addEventListener('click', () => {
+    document.querySelector('#nav [data-tab="inicio"]')?.click();
+    setTimeout(() => document.querySelector('.portal:not([disabled])')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+  });
+}
+
 // Un gráfico por medida (nunca dos escalas en el mismo). Tocá o pasá el dedo para ver el valor.
 function charts(el, st) {
   const data = lastDays(st, chartRange);
+  if (!Object.values(st.days || {}).some((d) => d.p > 0 || d.min > 0)) return emptyCharts(el);
   const defs = [
     { key: 'p', title: 'Golpes por día', kind: 'bar', fmt: (v) => `${Math.round(v)} golpes` },
     { key: 'v', title: 'Velocidad (mejor ráfaga)', kind: 'line', fmt: (v) => `${v.toFixed(1)} golpes/seg` },
