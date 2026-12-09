@@ -1018,7 +1018,7 @@ export function portalEntry(portal, { name = 'Cazador' } = {}) {
   const color = portal.tier?.color || '#7b5bff';
   const raid = portal.kind === 'raid';
   const tower = portal.kind === 'tower';
-  const top = raid ? '⚠ ALERTA · DEFENSA DE LA BASE' : tower ? 'TORRE DEL ABISMO' : `PORTAL · ${String(portal.tier?.label || '').toUpperCase()}`;
+  const top = raid ? '⚠ ALERTA · DEFENSA DE LA BASE' : tower ? 'TORRE DEL ABISMO' : (/^portal/i.test(portal.tier?.label || '') ? portal.tier.label : `Portal · ${portal.tier?.label || ''}`).toUpperCase();
   const big = tower ? `PISO ${portal.floor.n}` : portal.boss.name.toUpperCase();
   const sub = tower ? `${portal.floor.guardian ? 'Guardián' : 'Jefe'}: ${portal.boss.name} · Nivel ${portal.level}`
     : raid ? 'Frená la oleada antes de que destruya tu base'
