@@ -577,3 +577,14 @@ body::after {
 .bar.me { border-radius: 3px; transform: skewX(-12deg); }
 .combo { transform-origin: left center; background: linear-gradient(180deg, #ffffff, #7fd8ff 60%, #4f7bff); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 12px rgba(79, 195, 255, .8)); text-shadow: none; }
 #hud-wave { font-family: var(--display); letter-spacing: .08em; }
+
+/* Entrenar hoy */
+.session-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; text-align: left; margin-bottom: 12px; padding: 16px; border-radius: 16px; border: 1px solid rgba(255, 224, 102, .6);
+  background: linear-gradient(120deg, rgba(47, 125, 255, .85), rgba(138, 91, 255, .85)); box-shadow: 0 0 26px rgba(120, 100, 255, .55); animation: sessionGlow 2.4s ease-in-out infinite; }
+.session-btn .t { font-size: 24px; font-weight: 900; font-style: italic; letter-spacing: .04em; }
+.session-btn .m { font-size: 13px; font-weight: 700; color: #e6f0ff; }
+.session-btn .steps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.session-btn .steps i { font-style: normal; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: rgba(0,0,0,.25); }
+@keyframes sessionGlow { 50% { box-shadow: 0 0 40px rgba(160, 120, 255, .85); } }
+.panel.session { border-color: var(--gold); }
+.panel.session.done { border-color: rgba(95,255,176,.5); }

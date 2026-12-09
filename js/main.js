@@ -309,6 +309,8 @@ function renderHome() {
       <div class="rank-badge ${rank.short.length > 2 ? 'long' : ''}" style="--rc:${rank.color}" data-go="cazador">${rank.short}</div>
     </div>
 
+    ${sessionCard()}
+
     <div class="panel">
       <div class="row small"><span>Cazador rango <b>${rank.label}</b></span><span class="muted">Siguiente: ${nextRank.label} (nivel ${rank.to})</span></div>
       <div class="bar gold" style="margin-top:6px"><i style="width:${Math.min(100, ((hl - rank.from) / (rank.to - rank.from)) * 100).toFixed(1)}%"></i></div>
@@ -378,8 +380,130 @@ function renderHome() {
   document.querySelectorAll('[data-portal]').forEach((b) => b.addEventListener('click', () => { unlock(); openSetup(Number(b.dataset.portal)); }));
   bindRaidCard();
   document.querySelectorAll('[data-ring]').forEach((b) => b.addEventListener('click', () => { unlock(); openRingSetup(); }));
+  document.querySelectorAll('[data-session]').forEach((b) => b.addEventListener('click', () => { unlock(); startSession(); }));
+  document.querySelectorAll('[data-session-go]').forEach((b) => b.addEventListener('click', () => { unlock(); runStep(); }));
   document.querySelectorAll('[data-tower]').forEach((b) => b.addEventListener('click', () => { unlock(); openTowerSetup(); }));
   document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.go)));
+}
+
+// ---------- Entrenar hoy: la sesión del día encadenada ----------
+let session = null;
+
+function fightMinutes(kind) {
+  const s = st.settings;
+  const rounds = kind === 'raid' || kind === 'tower' ? Math.min(2, s.rounds) : s.rounds;
+  return (rounds * s.roundSec + (rounds - 1) * s.restSec + 60) / 60;
+}
+
+// Arma la sesión con lo que te queda hoy: ring, un portal, la defensa si hay oleada y la misión de fuerza.
+function sessionPlan() {
+  const steps = [];
+  if (st.ring.day !== S.dayKey()) steps.push({ kind: 'ring', label: '🥊 Ring de sombras', min: fightMinutes('ring') });
+  const portals = todaysPortals(st);
+  if (S.energyLeft() > 0) {
+    const order = [1, 0, 2].filter((i) => !cleared().includes(i));
+    if (order.length) {
+      const i = order[0];
+      steps.push({ kind: 'portal', index: i, label: `🌀 ${portals[i].tier.label}: ${portals[i].boss.name}`, min: fightMinutes() });
+    }
+  }
+  if (st.base.raid?.state === 'active') steps.push({ kind: 'raid', label: '🛡️ Defender la base', min: fightMinutes('raid') });
+  const plan = todaysStrength(st, lv('fuerza'));
+  const total = plan.reduce((a, e) => a + e.sets, 0);
+  if (st.strength.done.length < total) steps.push({ kind: 'fuerza', label: '💪 Misión de fuerza', min: Math.max(4, (total - st.strength.done.length) * 1.6) });
+  return steps;
+}
+
+function sessionCard() {
+  if (session) {
+    const step = session.steps[session.idx];
+    return `<div class="panel session"><div class="row"><span>⚡ Sesión en curso · paso ${session.idx + 1} de ${session.steps.length}</span><button class="mini" data-session-go>Seguir</button></div><div class="small muted">${esc(step?.label || '')}</div></div>`;
+  }
+  const steps = sessionPlan();
+  if (!steps.length) return `<div class="panel session done"><b>✅ Ya entrenaste todo lo de hoy.</b><div class="small muted">Mañana hay portales nuevos. Si querés más, la Torre y la base siguen abiertas.</div></div>`;
+  const min = Math.round(steps.reduce((a, x) => a + x.min, 0));
+  return `<button class="session-btn" data-session>
+    <span class="t">⚡ ENTRENAR HOY</span>
+    <span class="m">Unos ${min} minutos · ${steps.length} paso${steps.length > 1 ? 's' : ''} seguidos</span>
+    <span class="steps">${steps.map((x) => `<i>${esc(x.label)}</i>`).join('')}</span>
+  </button>`;
+}
+
+function startSession() {
+  const steps = sessionPlan();
+  if (!steps.length) return;
+  session = {
+    steps, idx: 0, startedAt: Date.now(),
+    startPos: myPosition(standings(st)),
+    startRank: P.hunterRank(st).label,
+    totals: { fuerza: 0, resistencia: 0, velocidad: 0, cristales: 0, chatarra: 0, punches: 0, kills: 0, squats: 0, sets: 0, drops: [], wins: 0 },
+  };
+  runStep();
+}
+
+function runStep() {
+  const step = session?.steps[session.idx];
+  if (!step) return showSessionSummary();
+  if (step.kind === 'ring') return openRingSetup();
+  if (step.kind === 'portal') return openSetup(step.index);
+  if (step.kind === 'raid') return openRaidSetup();
+  if (step.kind === 'fuerza') { showTab('fuerza'); toast('💪 Último paso: la misión de fuerza', 2200); }
+}
+
+function nextStep() {
+  if (!session) return;
+  session.idx += 1;
+  runStep();
+}
+
+function nextIsFight() {
+  const n = session?.steps[session.idx + 1];
+  return !!n && n.kind !== 'fuerza';
+}
+
+function addToSession(t) {
+  if (!session) return;
+  const T = session.totals;
+  for (const k of Object.keys(t)) {
+    if (k === 'drops') T.drops.push(...t.drops);
+    else T[k] = (T[k] || 0) + (t[k] || 0);
+  }
+}
+
+function showSessionSummary() {
+  const s = session;
+  session = null;
+  stopCamera();
+  if (!s) return;
+  const T = s.totals;
+  const pos = myPosition(standings(st));
+  const rank = P.hunterRank(st).label;
+  const min = Math.max(1, Math.round((Date.now() - s.startedAt) / 60000));
+  $('#results-inner').innerHTML = `
+    <div class="result-title" style="color:var(--gold)">¡SESIÓN COMPLETA!</div>
+    <div class="result-sub">${min} minutos · ${s.steps.length} pasos · 🔥 racha de ${st.streak.count} día${st.streak.count === 1 ? '' : 's'}</div>
+    ${rank !== s.startRank ? `<div class="record" style="font-size:20px">⬆️ Subiste de ${esc(s.startRank)} a ${esc(rank)}</div>` : ''}
+    <div class="record">${pos < s.startPos ? `🏆 Liga: subiste del puesto #${s.startPos} al #${pos}` : `🏆 Liga: puesto #${pos}`}</div>
+    <div class="kv">
+      <div><small>Golpes</small><b>${S.fmt(T.punches)}</b></div>
+      <div><small>Monstruos</small><b>${S.fmt(T.kills)}</b></div>
+      <div><small>Sentadillas</small><b>${S.fmt(T.squats)}</b></div>
+      <div><small>Series de fuerza</small><b>${T.sets}</b></div>
+    </div>
+    <div class="rewards">
+      <span class="pill green">💪 +${S.fmt(T.fuerza)}</span>
+      <span class="pill green">🛡️ +${S.fmt(T.resistencia)}</span>
+      <span class="pill green">⚡ +${S.fmt(T.velocidad)}</span>
+      <span class="pill">+${S.fmt(T.cristales)} 💎</span>
+      <span class="pill">+${S.fmt(T.chatarra)} 🔩</span>
+    </div>
+    ${T.drops.length ? `<div class="drops"><h3>Botín de la sesión</h3>${T.drops.map((it) => `<div class="drop" style="--rc:${P.RARITIES[it.rarity].color}">${P.itemIcon(it)} <b>${esc(P.itemName(it))}</b> <small>${P.RARITIES[it.rarity].name} · Nv ${it.level}</small></div>`).join('')}</div>` : ''}
+    <p class="muted small" style="text-align:center">Mañana te esperan 3 portales nuevos y otro rival en el ring.</p>
+    <button class="btn primary" id="btn-results-ok">Volver al inicio</button>
+  `;
+  $('#results').classList.remove('hidden');
+  sfx.win();
+  $('#btn-results-ok').addEventListener('click', () => { $('#results').classList.add('hidden'); showTab('inicio'); });
 }
 
 // ---------- Preparación de la cámara ----------
@@ -409,6 +533,7 @@ function showSetup(portal) {
 
 $('#setup-close').addEventListener('click', () => {
   $('#setup').classList.add('hidden');
+  if (session) { session = null; toast('Sesión cortada. Podés retomarla desde el Inicio.'); render(); }
   stopCamera();
 });
 
@@ -679,9 +804,10 @@ function endFight(sum) {
   $('#fight').classList.add('hidden');
   // Devolver el video a la pantalla de preparación y apagar la cámara
   $('.cam-wrap.big').prepend($('#video'));
-  stopCamera();
+  if (session && sum.result !== 'quit' && nextIsFight()) { if (tracker) tracker.onFrame = () => {}; } else stopCamera();
 
   if (sum.result === 'quit') {
+    if (session) { session = null; }
     S.save();
     render();
     return toast('Saliste del portal.');
@@ -723,6 +849,7 @@ function endFight(sum) {
 
   const up = addStats(gain);
   Object.assign(gain, up.real);
+  addToSession({ ...up.real, cristales: cristales + (raidLoot?.cristales || 0), chatarra: chatarra + (raidLoot?.chatarra || 0), punches: sum.punches, kills: (sum.kills || 0) + (sum.lootKills || 0) + (sum.bossDefeated ? 1 : 0), squats: sum.squats, drops, wins: win ? 1 : 0 });
   st.base.res.cristales += cristales;
   st.base.res.chatarra += chatarra;
   Base.boost(st.base, 2);
@@ -819,13 +946,14 @@ function endFight(sum) {
     </div>
     ${drops.length ? `<div class="drops"><h3>Botín</h3>${drops.map((it) => `<div class="drop" style="--rc:${P.RARITIES[it.rarity].color}">${P.itemIcon(it)} <b>${esc(P.itemName(it))}</b> <small>${P.RARITIES[it.rarity].name} · Nv ${it.level}</small></div>`).join('')}<div class="small muted">Equipalo en la pestaña Cazador.</div></div>` : ''}
     <p class="muted small" style="text-align:center">${isRaid && !raidLoot ? 'La base sigue sin producir hasta que frenes la oleada.' : 'Tu base produce el doble durante 2 horas.'}</p>
-    <button class="btn primary" id="btn-results-ok">Continuar</button>
+    <button class="btn primary" id="btn-results-ok">${session ? (session.steps[session.idx + 1] ? `Siguiente: ${esc(session.steps[session.idx + 1].label)} →` : 'Ver resumen de la sesión') : 'Continuar'}</button>
   `;
   $('#results').classList.remove('hidden');
   countUp('#results-inner .kv b');
   if (up.rankUp && st.settings.cinematics) Cine.rankUp(P.hunterRank(st));
   $('#btn-results-ok').addEventListener('click', () => {
     $('#results').classList.add('hidden');
+    if (session) { showTab('inicio'); nextStep(); return; }
     showTab('inicio');
   });
 }
@@ -840,6 +968,7 @@ function renderStrength() {
   const finished = done.length >= total;
   $('#tab-fuerza').innerHTML = `
     <div class="header"><div><div class="logo">FUERZA</div><div class="hunter-name">Entrenamiento del día · Nivel de fuerza ${lv('fuerza')}</div></div></div>
+    ${session && session.steps[session.idx]?.kind === 'fuerza' ? `<div class="panel session"><div class="row"><span>⚡ Paso ${session.idx + 1} de ${session.steps.length} de tu sesión</span><button class="mini" data-session-end>Terminar sesión</button></div><div class="small muted">Cuando completes las series se cierra sola con el resumen.</div></div>` : ''}
     <div class="panel">
       <h3>Misión de fuerza</h3>
       <p class="small muted" style="margin-top:0">Sin saltos ni ruido. Usá la colchoneta y la silla. No gasta energía: podés hacerla aunque no te queden portales.</p>
@@ -861,6 +990,7 @@ function renderStrength() {
     </div>
     <p class="small muted">Cada serie suma XP de FUERZA. Con 📷 la cámara cuenta tus repeticiones y la serie vale un 50% más.</p>
   `;
+  document.querySelectorAll('[data-session-end]').forEach((b) => b.addEventListener('click', () => showSessionSummary()));
   document.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => { unlock(); openRepCam(plan.find((e) => e.id === b.dataset.cam), plan); }));
   document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => { unlock(); completeSet(plan, b.dataset.set, false); }));
 }
@@ -870,6 +1000,7 @@ function completeSet(plan, id, verified) {
   {
     st.strength.done.push(id);
     const up = addStats({ fuerza: verified ? 12 : 8 });
+    addToSession({ fuerza: up.real.fuerza, sets: 1 });
     logDay({ sets: 1 });
     if (up.ups.length) setTimeout(() => toast('✨ ' + up.ups.join(' · '), 2500), 400);
     S.markTrained();
@@ -877,7 +1008,8 @@ function completeSet(plan, id, verified) {
     const allDone = st.strength.done.length >= total;
     if (allDone && !st.strength.claimed) {
       st.strength.claimed = true;
-      addStats({ fuerza: 40 });
+      const bonus = addStats({ fuerza: 40 });
+      addToSession({ fuerza: bonus.real.fuerza, cristales: 15, chatarra: 40 });
       st.base.res.cristales += 15;
       st.base.res.chatarra += 40;
       Base.boost(st.base, 1);
@@ -890,6 +1022,7 @@ function completeSet(plan, id, verified) {
     }
     S.save();
     renderStrength();
+    if (allDone && session) { setTimeout(showSessionSummary, 1200); return; }
     if (!allDone) startSetRest(plan, id);
   }
 }
