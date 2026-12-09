@@ -232,3 +232,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .panel.raid.won { border-color: var(--gold); }
 .panel.raid.won h3 { color: var(--gold); }
 @keyframes alarm { 50% { box-shadow: 0 0 34px rgba(255, 77, 109, .6); } }
+
+/* Ring de sombras */
+.test-pad .ring-only { display: none; }
+.test-pad.ring { grid-template-columns: repeat(3, 1fr); }
+.test-pad.ring .ring-only { display: block; }
+.panel.ring { border-color: rgba(255, 210, 63, .45); background: linear-gradient(135deg, rgba(255, 210, 63, .1), rgba(255, 77, 109, .08)); }
+.ring .rival { display: flex; gap: 12px; align-items: center; margin: 6px 0 10px; }
+.ring .rival .gl { font-size: 34px; }
+.ring .rival b { display: block; font-size: 16px; }
+.ring .rival small { color: var(--muted); }

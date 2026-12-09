@@ -109,6 +109,8 @@ export class Fight {
     if (counter) dmg *= 1.5;
     const crit = Math.random() < 0.06 + 0.005 * m.velocidadLvl;
     if (crit) dmg *= 2;
+    const mod = this.punchMod?.(now); // los modos especiales pueden cambiar el daño (p. ej. guardia del rival)
+    if (mod) dmg *= mod.mult;
     dmg = Math.round(dmg);
 
     this.bossHp = Math.max(0, this.bossHp - dmg);
@@ -120,7 +122,7 @@ export class Fight {
     const hy = H * (0.38 + (Math.random() - 0.5) * 0.15);
     this.fists.push({ side, t: now, x: hx, y: hy });
     this.burstParticles(hx, hy, crit ? 40 : 18, crit ? '#ffffff' : '#7fd8ff');
-    this.floaters.push({ x: hx, y: hy - 20, text: (crit ? '¡CRÍTICO! ' : '') + dmg, t: now, color: crit ? '#ffe066' : counter ? '#5fffb0' : '#ffffff', big: crit });
+    this.floaters.push({ x: hx, y: hy - 20, text: (mod?.label ? mod.label + ' ' : '') + (crit ? '¡CRÍTICO! ' : '') + dmg, t: now, color: mod?.color || (crit ? '#ffe066' : counter ? '#5fffb0' : '#ffffff'), big: crit || mod?.big });
     sfx.hit(crit);
     if (this.bossHp <= 0) this.finish('win');
   }
@@ -178,15 +180,7 @@ export class Fight {
       }
       const inBurst = this.burst && now < this.burst.end;
       // Ataques del jefe
-      if (!this.attack && !inBurst && now >= this.nextAttackAt && left > 3000) {
-        const type = Math.random() < 0.55 ? 'duck' : 'guard';
-        const tele = Math.max(1300, 2000 - this.round * 150);
-        this.attack = { type, start: now, impact: now + tele };
-        this.showBanner(ATTACKS[type].label, ATTACKS[type].hint, '#ff4d6d', tele);
-        say(ATTACKS[type].voice);
-        sfx.warn();
-        vibrate(80);
-      }
+      if (!this.attack && !inBurst && now >= this.nextAttackAt && left > 3000) this.spawnAttack(now);
       if (this.attack && now >= this.attack.impact) this.resolveAttack(now);
       if (left <= 0) {
         if (this.round >= this.settings.rounds) this.finish(this.bossHp <= 0 ? 'win' : 'escape');
@@ -200,6 +194,16 @@ export class Fight {
       }
     }
     if (this.combo && now - this.lastPunchT > 1600) this.combo = 0;
+  }
+
+  spawnAttack(now) {
+    const type = Math.random() < 0.55 ? 'duck' : 'guard';
+    const tele = Math.max(1300, 2000 - this.round * 150);
+    this.attack = { type, start: now, impact: now + tele };
+    this.showBanner(ATTACKS[type].label, ATTACKS[type].hint, '#ff4d6d', tele);
+    say(ATTACKS[type].voice);
+    sfx.warn();
+    vibrate(80);
   }
 
   resolveAttack(now) {
@@ -364,15 +368,7 @@ export class Fight {
     ctx.globalAlpha = 1;
 
     // Ataque en preparación
-    if (this.attack) {
-      const k = (now - this.attack.start) / (this.attack.impact - this.attack.start);
-      ctx.fillStyle = `rgba(255, 40, 80, ${0.12 + 0.18 * Math.abs(Math.sin(now / 90))})`;
-      ctx.fillRect(-20, -20, W + 40, H + 40);
-      // Anillo que se cierra
-      ctx.strokeStyle = '#ff4d6d';
-      ctx.lineWidth = W * 0.015;
-      ctx.beginPath(); ctx.arc(W / 2, H * 0.5, W * 0.5 * (1 - k) + W * 0.05, 0, Math.PI * 2); ctx.stroke();
-    }
+    this.drawAttack(now, W, H);
     if (this.redFlash > 0.02) {
       ctx.fillStyle = `rgba(255, 0, 40, ${this.redFlash * 0.45})`;
       ctx.fillRect(-20, -20, W + 40, H + 40);
@@ -407,6 +403,18 @@ export class Fight {
       }
     }
     ctx.restore();
+  }
+
+  drawAttack(now, W, H) {
+    if (!this.attack) return;
+    const { ctx } = this;
+    const k = (now - this.attack.start) / (this.attack.impact - this.attack.start);
+    ctx.fillStyle = `rgba(255, 40, 80, ${0.12 + 0.18 * Math.abs(Math.sin(now / 90))})`;
+    ctx.fillRect(-20, -20, W + 40, H + 40);
+    // Anillo que se cierra
+    ctx.strokeStyle = '#ff4d6d';
+    ctx.lineWidth = W * 0.015;
+    ctx.beginPath(); ctx.arc(W / 2, H * 0.5, W * 0.5 * (1 - k) + W * 0.05, 0, Math.PI * 2); ctx.stroke();
   }
 
   drawBoss(now, W, H) {
