@@ -59,7 +59,7 @@ export class BoxingFight extends Fight {
     this.lastLean = null;
     this.testLean = null;
     this.openUntil = 0;
-    this.nextOpenAt = performance.now() + 7000;
+    this.nextOpenAt = this.clock() + 7000;
     this.whiff = null; // animación cuando esquivás
     this.stats.slips = 0;
     this.decision = false;
@@ -68,6 +68,7 @@ export class BoxingFight extends Fight {
   // ---------- Entradas ----------
   onPose(f) {
     super.onPose(f);
+    if (this.paused) return;
     const e = this.lean.update(f.img, f.t);
     if (e?.type === 'lean') this.lastLean = e;
   }
@@ -75,8 +76,9 @@ export class BoxingFight extends Fight {
   calibrate(img) { super.calibrate(img); this.lean.calibrate(img); }
 
   input(kind, side) {
+    if (this.paused) return;
     if (kind === 'lean') {
-      const now = performance.now();
+      const now = this.clock();
       this.testLean = { side, until: now + 600 };
       this.lastLean = { side, t: now };
       return;
@@ -99,7 +101,7 @@ export class BoxingFight extends Fight {
   // ---------- Ritmo del combate ----------
   startPhase(p, dur) {
     super.startPhase(p, dur);
-    const now = performance.now();
+    const now = this.clock();
     if (p === 'round') {
       this.nextAttackAt = now + 3500 + Math.random() * 2000;
       this.nextOpenAt = now + 1500 + Math.random() * 1500;

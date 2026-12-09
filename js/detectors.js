@@ -300,3 +300,26 @@ export class KneeDetector {
     return null;
   }
 }
+
+// Las dos manos arriba de la cabeza durante un rato (1 s): sirve para empezar, pausar y seguir sin tocar el celu.
+// Dispara una vez; para volver a disparar hay que bajar las manos.
+export class HandsUp {
+  constructor(ms = 1000) { this.ms = ms; this.since = null; this.fired = false; this.progress = 0; }
+  static check(img) {
+    if (!img) return false;
+    const n = img[LM.NOSE], ls = img[LM.L_SH], rs = img[LM.R_SH], lw = img[LM.L_WR], rw = img[LM.R_WR];
+    if (![n, ls, rs, lw, rw].every((p) => visible(p, 0.4))) return false;
+    const sw = Math.max(0.05, dist2(ls, rs));
+    return lw.y < n.y - 0.15 * sw && rw.y < n.y - 0.15 * sw;
+  }
+  update(img, t) {
+    const up = HandsUp.check(img);
+    if (!up) { this.since = null; this.fired = false; this.progress = 0; return false; }
+    if (this.fired) return false;
+    if (this.since === null) this.since = t;
+    this.progress = Math.min(1, (t - this.since) / this.ms);
+    if (t - this.since >= this.ms) { this.fired = true; this.progress = 0; return true; }
+    return false;
+  }
+  reset() { this.since = null; this.fired = true; this.progress = 0; } // exige bajar las manos antes del próximo
+}

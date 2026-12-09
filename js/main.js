@@ -8,7 +8,7 @@ import { BoxingFight, rivalFor, rivalName } from './boxing.js';
 import { bossHp } from './content.js';
 import { sfx, unlock, configure as configureAudio, vibrate } from './audio.js';
 import * as music from './music.js';
-import { framingHint, isGuard, RepCounter, CAMERA_EXERCISES } from './detectors.js';
+import { framingHint, isGuard, RepCounter, CAMERA_EXERCISES, HandsUp } from './detectors.js';
 import * as P from './progression.js';
 import { renderHunter } from './hunter.js';
 import { artUrl, heroLayers } from './art.js';
@@ -637,19 +637,30 @@ function attachSetupPreview() {
   const ctx = canvas.getContext('2d');
   const msg = $('#cam-msg');
   goodSince = 0;
+  let calibrated = false;
+  const hands = new HandsUp(1000);
   tracker.onFrame = (f) => {
-    lastImg = f.img;
     const r = canvas.getBoundingClientRect();
     if (canvas.width !== r.width) { canvas.width = r.width; canvas.height = r.height; }
     poseMod.drawSkeleton(ctx, f.img, canvas.width, canvas.height);
     const hint = framingHint(f.img);
+    // Ya calibrado: las dos manos arriba 1 s arrancan la pelea sin tocar el celu.
+    if (calibrated) {
+      if (hands.update(f.img, f.t)) { sfx.coin(); vibrate(60); startFight(false); return; }
+      msg.textContent = hands.progress > 0 ? `Mantené las manos arriba… ${Math.round(hands.progress * 100)}%` : hint || '¡Listo! Levantá las dos manos arriba de la cabeza para empezar.';
+      return;
+    }
+    lastImg = f.img;
     if (hint) { msg.textContent = hint; goodSince = 0; $('#btn-start').classList.add('hidden'); return; }
     const guard = isGuard(f.img);
     if (!goodSince) goodSince = f.t;
     if (!guard) { msg.textContent = '¡Te veo bien! Ahora ponete en guardia.'; goodSince = f.t; return; }
     const held = f.t - goodSince;
-    msg.textContent = held > 1500 ? '¡Listo! Calibrado.' : 'Quedate en guardia…';
-    if (held > 1500 && $('#btn-start').classList.contains('hidden')) {
+    msg.textContent = 'Quedate en guardia…';
+    if (held > 1500) {
+      calibrated = true;
+      hands.fired = false;
+      msg.textContent = '¡Listo! Levantá las dos manos arriba de la cabeza para empezar.';
       $('#btn-start').classList.remove('hidden');
       sfx.coin();
       vibrate(50);
@@ -760,6 +771,7 @@ function beginFight(testMode) {
   const FightClass = portal.kind === 'ring' ? BoxingFight : Fight;
   const combat = combatFor();
   if (portal.kind === 'ring') combat.weapon = null; // en el ring se pelea a puño limpio
+  $('#btn-pause').textContent = '⏸ Pausa';
   fight = window.__fight = new FightClass({
     portal,
     settings: fightSettings(portal),
@@ -768,10 +780,20 @@ function beginFight(testMode) {
     canvas: $('#arena'),
     hud: { update: updateHud, onRest: showRest },
     onEnd: endFight,
+    onPauseChange,
   });
   if (tracker?.running) {
     if (lastImg) fight.calibrate(lastImg);
+    const hands = new HandsUp(1000);
+    hands.fired = true; // venís con las manos arriba del gesto de inicio: primero bajalas
     tracker.onFrame = (f) => {
+      // Manos arriba 1 s: en el descanso es "Estoy listo"; en la ronda pausa y vuelve a seguir.
+      if (fight && !fight.ended && hands.update(f.img, f.t)) {
+        if (fight.phase === 'rest' && !fight.paused) fight.skipRest();
+        else fight.togglePause();
+        sfx.coin();
+        vibrate(60);
+      }
       fight?.onPose(f);
       const c = skCtx.canvas;
       const r = c.getBoundingClientRect();
@@ -841,6 +863,10 @@ function showRest(on, f) {
 }
 
 $('#btn-skip-rest').addEventListener('click', () => fight?.skipRest());
+$('#btn-pause').addEventListener('click', () => fight?.togglePause());
+function onPauseChange(p) {
+  $('#btn-pause').textContent = p ? '▶ Seguir' : '⏸ Pausa';
+}
 $('#btn-quit').addEventListener('click', () => {
   if (!fight) return;
   if (confirm('¿Salir de la pelea? Vas a perder el portal y no ganás recompensas.')) fight.finish('quit');
@@ -866,6 +892,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (!fight || e.repeat) return;
   const k = e.key.toLowerCase();
+  if (k === 'p') return fight.togglePause();
   if (k === 'j' || k === 'arrowleft') fight.input('punch', 'left');
   if (k === 'k' || k === 'arrowright') fight.input('punch', 'right');
   if (k === 's' || k === 'arrowdown') fight.input('duck');
@@ -1145,11 +1172,14 @@ async function openRepCam(ex, plan) {
   repCounter = new RepCounter(ex.id, (v.videoWidth || 4) / (v.videoHeight || 3));
   const canvas = $('#rep-skeleton');
   const ctx2 = canvas.getContext('2d');
+  const hands = new HandsUp(1200);
   tracker.onFrame = (f) => {
     const r = canvas.getBoundingClientRect();
     if (canvas.width !== Math.round(r.width)) { canvas.width = Math.round(r.width); canvas.height = Math.round(r.height); }
     poseMod.drawSkeleton(ctx2, f.img, canvas.width, canvas.height);
     if (!repState || repState.done) return;
+    // Las dos manos arriba de la cabeza terminan la serie sin tocar el celu.
+    if (hands.update(f.img, f.t)) { finishRepSet(false); return; }
     const ev = repCounter.update(f.img, f.t);
     const ang = repCounter.angle;
     if (hold) {
@@ -1368,6 +1398,9 @@ function renderSettings() {
       <p class="small">En el <b>🥊 Ring de sombras</b> peleás contra boxeadores rivales, uno por día. Con la guardia arriba tus golpes pegan poco: esperá a que se abra (dice <b>¡ABIERTO!</b>) o esquivá y contraatacá. Cuando escuches <b>"Izquierda"</b> o <b>"Derecha"</b>, mové la cabeza y el torso para ese lado sin mover los pies; <b>"Abajo"</b> es agacharte y <b>"Guardia"</b> es cubrirte. Si no hay nocaut, deciden los jueces. En la compu: A y D para esquivar.</p>
       <p class="small">En los <b>portales</b> peleás contra 10 monstruos y después el jefe. Tus stats deciden cuánto pegás y cuánto te pegan: un monstruo de tu nivel es parejo, uno 10 niveles más bajo cae enseguida. Si matás al jefe antes de tiempo, seguí pegando: cada monstruo extra es botín.</p>
       <p class="small"><b>Habilidades</b>: el Golpe cargado se activa manteniendo la guardia 1,5 s, y la Furia haciendo 2 sentadillas seguidas cuando no te atacan. En la compu: C y F.</p>
+      <p class="small"><b>Sin tocar el celu</b>: levantá las dos manos arriba de la cabeza 1 segundo para empezar la pelea, pausarla y seguir, saltear el descanso o terminar una serie de fuerza con cámara. En la compu: P pausa.</p>
+      <p class="small"><b>Evaluación del Gremio</b>: cuando tus stats llegan al rango siguiente, quedás "listo para ascender". Para subir de letra aprobá 2 de 3 pruebas con la cámara (golpes, flexiones y sentadilla en la pared). Un intento por día, antes de pelear.</p>
+      <p class="small">👊 No trabes el codo: golpeá y volvé rápido a la guardia.</p>
       <p class="small">En la <b>Ráfaga</b> tu daño se duplica: golpeá lo más rápido que puedas durante 8 segundos.</p>
       <p class="small">Si la cámara cuenta golpes de más o de menos, ajustá la sensibilidad. En la computadora, el modo prueba usa J/K para golpear, S para agacharte y G para la guardia.</p>
     </div>

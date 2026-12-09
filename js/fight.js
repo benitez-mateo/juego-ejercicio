@@ -20,6 +20,8 @@ export class Fight {
   // portal.horde = { level, minions, endless } convierte la pelea en una mazmorra: monstruos en fila y un jefe.
   constructor(opts) {
     Object.assign(this, opts);
+    this.pausedMs = 0; // tiempo total en pausa: el reloj de la pelea se frena mientras dure
+    this.pausedAt = null;
     this.ctx = this.canvas.getContext('2d');
     this.taken ??= 1;
     this.kills = 0;
@@ -61,11 +63,11 @@ export class Fight {
     this.ducking = false;
     this.lastDuckT = -1e9;
     this.ended = false;
-    this.t0 = performance.now();
+    this.t0 = this.clock();
     this.punchL = new PunchDetector('left', { sensitivity: this.settings.sensitivity });
     this.punchR = new PunchDetector('right', { sensitivity: this.settings.sensitivity });
     this.duck = new DuckDetector();
-    this.lastFrameT = performance.now();
+    this.lastFrameT = this.clock();
     preload([['jefes', this.portal.boss.name], ['fondos', this.portal.tier?.id || 'normal']]);
     if (this.portal.horde) preloadFolder('monstruos');
     this.bgSeed = Array.from({ length: 40 }, () => ({ x: Math.random(), y: Math.random(), s: Math.random() * 2 + 0.5, v: Math.random() * 0.02 + 0.005 }));
@@ -75,7 +77,7 @@ export class Fight {
 
   // ---------- Entradas ----------
   onPose({ img, world, t }) {
-    if (this.ended) return;
+    if (this.ended || this.paused) return;
     const fighting = this.phase === 'round';
     const pl = this.punchL.update(world, img, t);
     const pr = this.punchR.update(world, img, t);
@@ -85,7 +87,7 @@ export class Fight {
     if (d?.type === 'duck') this.onDuck();
     if (d?.type === 'rise') this.ducking = false;
     this.setGuard(isGuard(img));
-    const now = performance.now();
+    const now = this.clock();
     this.tryCharge(now);
     const kn = this.knee.update(img, t);
     if (kn) this.onKnee(now);
@@ -95,17 +97,17 @@ export class Fight {
 
   // Para el modo de prueba (botones o teclado).
   input(kind, side) {
-    if (this.ended) return;
+    if (this.ended || this.paused) return;
     if (kind === 'punch' && this.phase === 'round') this.punch(side, 3);
     if (kind === 'duck') { this.onDuck(); setTimeout(() => { this.ducking = false; }, 500); }
     if (kind === 'guard') { this.setGuard(true); clearTimeout(this._g); this._g = setTimeout(() => this.setGuard(false), 900); }
-    if (kind === 'charge') this.tryCharge(performance.now(), true);
-    if (kind === 'knee') this.onKnee(performance.now());
-    if (kind === 'fury') this.tryFury(performance.now(), true);
+    if (kind === 'charge') this.tryCharge(this.clock(), true);
+    if (kind === 'knee') this.onKnee(this.clock());
+    if (kind === 'fury') this.tryFury(this.clock(), true);
   }
 
   // ---------- Habilidades activas (por gesto) ----------
-  skillState(now = performance.now()) {
+  skillState(now = this.clock()) {
     const c = this.combat;
     return {
       charge: c?.charge ? (this.charged ? 'lista' : now >= this.chargeReadyAt ? 'disponible' : Math.ceil((this.chargeReadyAt - now) / 1000)) : null,
@@ -154,7 +156,7 @@ export class Fight {
   onEnemyDown() {
     const h = this.portal.horde;
     if (!h) return this.finish('win');
-    const now = performance.now();
+    const now = this.clock();
     if (this.enemy.boss) {
       this.bossDefeated = true;
       sfx.win();
@@ -182,13 +184,13 @@ export class Fight {
   }
 
   setGuard(on) {
-    const now = performance.now();
+    const now = this.clock();
     if (on && !this.guardNow) this.guardSince = now;
     this.guardNow = on;
   }
 
   onDuck() {
-    const now = performance.now();
+    const now = this.clock();
     this.ducking = true;
     this.lastDuckT = now;
     if (this.exercise?.type === 'quake' && this.exercise.phase === 'go') { this.exercise.count += 1; this.stats.quakeSquats += 1; sfx.block(); this.checkExercise(now); }
@@ -197,7 +199,7 @@ export class Fight {
   }
 
   punch(side, speed = 0) {
-    const now = performance.now();
+    const now = this.clock();
     if (this.attack && this.attack.type === 'guard' && this.guardNow) return; // con guardia no golpeás
     if (now - this.lastPunchT > 1600) this.combo = 0;
     this.combo += 1;
@@ -244,15 +246,15 @@ export class Fight {
   // ---------- Fases ----------
   startPhase(p, dur) {
     this.phase = p;
-    this.phaseEnd = performance.now() + dur;
+    this.phaseEnd = this.clock() + dur;
     if (p === 'round') {
       sfx.bell();
       say(`Ronda ${this.round}`);
-      this.nextAttackAt = performance.now() + 5000 + Math.random() * 3000;
+      this.nextAttackAt = this.clock() + 5000 + Math.random() * 3000;
       this.burstDone = false;
-      this.burstAt = performance.now() + (0.3 + Math.random() * 0.35) * dur;
+      this.burstAt = this.clock() + (0.3 + Math.random() * 0.35) * dur;
       // Un ataque de ejercicio por ronda (no en el ring), lejos de la ráfaga.
-      this.exerciseAt = this.portal.kind === 'ring' ? Infinity : performance.now() + (this.burstAt - performance.now() > dur * 0.45 ? 0.15 + Math.random() * 0.1 : 0.7 + Math.random() * 0.1) * dur;
+      this.exerciseAt = this.portal.kind === 'ring' ? Infinity : this.clock() + (this.burstAt - this.clock() > dur * 0.45 ? 0.15 + Math.random() * 0.1 : 0.7 + Math.random() * 0.1) * dur;
       this.exercise = null;
       this.showBanner(`RONDA ${this.round}`, '¡A pelear!');
     }
@@ -267,10 +269,10 @@ export class Fight {
     }
   }
 
-  skipRest() { if (this.phase === 'rest') this.phaseEnd = performance.now(); }
+  skipRest() { if (this.phase === 'rest') this.phaseEnd = this.clock(); }
 
   showBanner(title, sub, color = '#7fd8ff', ms = 1400) {
-    this.banner = { title, sub, color, t: performance.now(), ms };
+    this.banner = { title, sub, color, t: this.clock(), ms };
   }
 
   update(now) {
@@ -458,7 +460,7 @@ export class Fight {
     this.ended = true;
     this.result = result;
     if (this.burst && !this.burst.done) {
-      const secs = Math.max(1, (Math.min(performance.now(), this.burst.end) - this.burst.start) / 1000);
+      const secs = Math.max(1, (Math.min(this.clock(), this.burst.end) - this.burst.start) / 1000);
       if (secs >= 3) this.stats.burstPps = Math.max(this.stats.burstPps, this.burst.count / secs);
     }
     if (result === 'win') { sfx.win(); say('¡Jefe derrotado!'); this.showBanner('¡JEFE DERROTADO!', '', '#ffe066', 2500); }
@@ -485,12 +487,44 @@ export class Fight {
 
   stop() { cancelAnimationFrame(this.raf); this.stopped = true; }
 
+  // ---------- Pausa ----------
+  // Reloj propio: en pausa no avanza, así los ataques, rondas y cooldowns quedan congelados.
+  clock() { return (this.pausedAt ?? performance.now()) - (this.pausedMs || 0); }
+  get paused() { return this.pausedAt !== null && this.pausedAt !== undefined; }
+  pause() { if (!this.paused && !this.ended) { this.pausedAt = performance.now(); this.onPauseChange?.(true); } }
+  resume() {
+    if (!this.paused) return;
+    this.pausedMs += performance.now() - this.pausedAt;
+    this.pausedAt = null;
+    this.onPauseChange?.(false);
+  }
+  togglePause() { this.paused ? this.resume() : this.pause(); }
+
+  drawPause() {
+    const { ctx } = this;
+    const W = this.canvas.width, H = this.canvas.height;
+    ctx.save();
+    ctx.fillStyle = 'rgba(5,8,20,.72)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff';
+    ctx.font = `900 ${Math.round(W * 0.12)}px "Chakra Petch", system-ui, sans-serif`;
+    ctx.fillText('PAUSA', W / 2, H * 0.42);
+    ctx.font = `600 ${Math.round(W * 0.038)}px system-ui, sans-serif`;
+    ctx.fillStyle = '#bfe9ff';
+    ctx.fillText('Tomá agua. Para seguir: las dos manos arriba', W / 2, H * 0.5);
+    ctx.fillText('de la cabeza 1 segundo, o tocá Seguir.', W / 2, H * 0.5 + W * 0.05);
+    ctx.restore();
+  }
+
   // ---------- Dibujo ----------
-  frame(now) {
+  frame() {
     if (this.stopped) return;
+    const now = this.clock();
     this.resize();
-    if (!this.ended) this.update(now);
+    if (!this.ended && !this.paused) this.update(now);
     this.draw(now);
+    if (this.paused) this.drawPause();
     this.hud.update?.(this, now);
     this.lastFrameT = now;
     this.raf = requestAnimationFrame((t) => this.frame(t));
