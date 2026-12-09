@@ -9,7 +9,7 @@ Juego de navegador para entrenar en casa sin hacer ruido. Apoyás el celu a unos
 - **Misión diaria**, **racha** (podés descansar un día) y **liga semanal** contra cazadores rivales.
 - **Misión de fuerza** con ejercicios silenciosos (colchoneta y silla).
 - **Base** que se automatiza y produce recursos mientras no jugás.
-- **Música de phonk oscuro y épico** compuesta por código (Último aliento, Ruina y Espectro), sin archivos ni derechos de autor. Se graba una vez en el celu y en la pelea solo se reproduce: explota al empezar la ronda, suma la melodía en la ráfaga y la ronda final, y suena slowed en los descansos.
+- **Música**: temas de phonk hechos con Suno (assets/musica), uno por momento: pelea, ráfaga, ronda final/jefe, descanso y menú. El drop cae justo cuando empieza la ronda y la música baja cuando habla la voz.
 - **🥊 Ring de sombras**: un combate de boxeo por día contra una escalera de rivales inventados, hasta el campeón. Tus golpes pegan poco contra su guardia: esperá a que se abra o esquivá y contraatacá. Para esquivar movés la cabeza al costado (jab), te agachás (gancho) o te cubrís (uppercut). Si no hay nocaut, deciden los jueces.
 - **Oleadas**: cada uno o dos días atacan tu base. La defendés peleando (no gasta energía) o con la misión de fuerza; si no, te saquean. Torretas y muralla te preparan.
 

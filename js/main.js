@@ -50,7 +50,7 @@ prepareState();
 function applyGfx() { document.body.classList.toggle('lite', gfxLevel(st.settings.graphics) === 0); }
 applyGfx();
 configureAudio({ sound: st.settings.sound, voice: st.settings.voice });
-music.configure({ enabled: st.settings.music, volume: st.settings.musicVol, style: st.settings.musicStyle === 'auto' ? undefined : st.settings.musicStyle });
+music.configure({ enabled: st.settings.music, volume: st.settings.musicVol });
 
 let currentTab = 'inicio';
 let tracker = null; // se carga cuando hace falta (pose.js trae MediaPipe)
@@ -681,8 +681,7 @@ function openSetup(index) {
 
 function showSetup(portal) {
   pendingPortal = portal;
-  nextFightStyle = pickFightStyle();
-  music.prepare(nextFightStyle);
+  music.prepare();
   $('#setup').classList.remove('hidden');
   $('#setup-title').textContent = pendingPortal.boss.name;
   const lvlTxt = pendingPortal.level ? `Nivel ${pendingPortal.level} · ` : '';
@@ -774,30 +773,21 @@ function ensureMusic() {
   if (!fight && Cine.isPlaying()) return music.stop();
   if (!fight && !st.settings.menuMusic && !musicPreview) return music.stop();
   music.start();
-  // Con el primer toque, grabar de a poco los temas que faltan (solo fuera de la pelea).
-  if (!warmScheduled) { warmScheduled = true; setTimeout(() => music.warmUp(), 6000); }
 }
-let warmScheduled = false;
-let nextFightStyle = null;
-music.setBusyCheck(() => !!fight || entering);
-document.addEventListener('pointerdown', () => { unlock(); ensureMusic(); }, true);
+// prime(): en iPhone cada tema necesita arrancar una vez dentro de un toque.
+document.addEventListener('pointerdown', () => { unlock(); music.prime(); ensureMusic(); }, true);
 document.addEventListener('keydown', () => { unlock(); ensureMusic(); }, true);
-
-// En "Automático" cada pelea suena con un estilo distinto al anterior.
-function pickFightStyle() {
-  const pref = st.settings.musicStyle;
-  if (pref !== 'auto' && music.STYLES[pref]) return pref;
-  const others = music.STYLE_IDS.filter((id) => id !== music.currentStyle().id);
-  return others[Math.floor(Math.random() * others.length)];
-}
 
 function fightMood(f, now) {
   if (f.ended) return 'outro';
   if (f.phase === 'countdown') return 'build';
-  if (f.phase === 'rest') return 'rest';
+  if (f.phase === 'rest') { f.musicFinal = false; return 'rest'; }
   if (f.burst && now < f.burst.end) return 'burst';
-  if (f.bossHp / f.bossMax < 0.3 || f.hp <= 30 || f.round === f.settings.rounds) return 'final';
-  return 'fight';
+  // Una vez que arranca el tema del jefe, sigue hasta el descanso (aunque aparezca otro enemigo).
+  // Con monstruos, el tema del jefe entra cuando aparece el jefe; si no, con el rival casi caído.
+  const bossTime = f.enemy ? f.enemy.boss : f.bossHp / f.bossMax < 0.3;
+  if (bossTime || f.hp <= 30 || f.round === f.settings.rounds) f.musicFinal = true;
+  return f.musicFinal ? 'final' : 'fight';
 }
 
 let musicPreview = false;
@@ -857,13 +847,8 @@ function beginFight(testMode) {
     skCtx = c.getContext('2d');
   }
 
-  music.setStyle(nextFightStyle || pickFightStyle());
   music.setMood('build');
-  if (st.settings.music) {
-    music.start();
-    const cs = music.currentStyle();
-    toast(`🎵 ${cs.name}`, 1800);
-  }
+  if (st.settings.music) music.start();
   musicPreview = false;
   const FightClass = portal.kind === 'ring' ? BoxingFight : Fight;
   const combat = combatFor();
@@ -1679,14 +1664,9 @@ function renderSettings() {
     </div>
     <div class="panel">
       <h3>Música</h3>
-      <p class="small muted">Phonk oscuro y épico compuesto por el juego, sin derechos de autor. Explota cuando empieza la ronda, suma la melodía en la ráfaga y la ronda final, y en los descansos suena lenta (slowed).</p>
+      <p class="small muted">Tus temas de phonk: uno para pelear, otro para la ráfaga, otro para la ronda final o el jefe casi muerto, uno lento para el descanso y otro para el menú. La cuenta regresiva hace que el drop caiga justo cuando empieza la ronda.</p>
       <div class="field"><span>Música</span><input type="checkbox" id="set-music" ${s.music ? 'checked' : ''}></div>
       <div class="field"><span>Volumen</span><input type="range" id="set-musicVol" min="0" max="1" step="0.05" value="${s.musicVol}"></div>
-      <div class="field"><span>Estilo</span><select id="set-musicStyle">
-        <option value="auto" ${s.musicStyle === 'auto' ? 'selected' : ''}>Automático</option>
-        ${music.STYLE_IDS.map((id) => `<option value="${id}" ${s.musicStyle === id ? 'selected' : ''}>${music.STYLES[id].name}</option>`).join('')}
-      </select></div>
-      <p class="small muted" id="music-desc"></p>
       <div class="field"><span>Música en los menús</span><input type="checkbox" id="set-menuMusic" ${s.menuMusic ? 'checked' : ''}></div>
       <button class="btn" id="btn-music-test">${musicPreview ? '⏹ Parar prueba' : '▶ Escuchar cómo suena en la pelea'}</button>
     </div>
@@ -1745,16 +1725,12 @@ function renderSettings() {
   $('#btn-intro').addEventListener('click', () => playOpening(true));
   const syncMusic = () => {
     music.configure({ enabled: s.music, volume: s.musicVol });
-    if (s.musicStyle !== 'auto') music.setStyle(s.musicStyle);
-    const cs = music.currentStyle();
-    $('#music-desc').textContent = `${s.musicStyle === 'auto' ? 'Cambia en cada pelea. Ahora: ' : ''}${cs.name}: ${cs.desc}.`;
     ensureMusic();
   };
   bind('#set-music', (el) => { s.music = el.checked; });
   bind('#set-musicVol', (el) => { s.musicVol = Number(el.value); });
-  bind('#set-musicStyle', (el) => { s.musicStyle = el.value; });
   bind('#set-menuMusic', (el) => { s.menuMusic = el.checked; });
-  ['#set-music', '#set-musicVol', '#set-musicStyle', '#set-menuMusic'].forEach((id) => $(id).addEventListener('change', syncMusic));
+  ['#set-music', '#set-musicVol', '#set-menuMusic'].forEach((id) => $(id).addEventListener('change', syncMusic));
   $('#set-musicVol').addEventListener('input', (e) => music.configure({ volume: Number(e.target.value) }));
   $('#btn-music-test').addEventListener('click', (e) => {
     unlock();
