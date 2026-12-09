@@ -1,6 +1,7 @@
-// Pestaña "Cazador": stats, poder de combate, equipo, habilidades y gráfico de progreso.
+// Pestaña "Cazador": stats, poder de combate, equipo, habilidades, gráfico de progreso y fotos del físico.
 import * as P from './progression.js';
 import { dayKey, statProgress } from './state.js';
+import { renderPhotos } from './photos.js';
 
 let view = 'resumen';
 let chartRange = 28;
@@ -19,6 +20,7 @@ export function renderHunter(el, ctx) {
       <button data-v="resumen" class="${view === 'resumen' ? 'active' : ''}">Progreso</button>
       <button data-v="equipo" class="${view === 'equipo' ? 'active' : ''}">Equipo</button>
       <button data-v="habilidades" class="${view === 'habilidades' ? 'active' : ''}">Habilidades${pts.free > 0 ? ` (${pts.free})` : ''}</button>
+      <button data-v="fisico" class="${view === 'fisico' ? 'active' : ''}">Físico</button>
     </div>
     <div id="hunter-body"></div>
   `;
@@ -27,6 +29,7 @@ export function renderHunter(el, ctx) {
   if (view === 'resumen') summary(body, ctx);
   if (view === 'equipo') gear(body, ctx);
   if (view === 'habilidades') skills(body, ctx);
+  if (view === 'fisico') renderPhotos(body, ctx);
 }
 
 // ---------- Progreso ----------
