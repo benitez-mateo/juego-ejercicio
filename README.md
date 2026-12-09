@@ -13,6 +13,14 @@ Juego de navegador para entrenar en casa sin hacer ruido. Apoyás el celu a unos
 - **🥊 Ring de sombras**: un combate de boxeo por día contra una escalera de rivales inventados, hasta el campeón. Tus golpes pegan poco contra su guardia: esperá a que se abra o esquivá y contraatacá. Para esquivar movés la cabeza al costado (jab), te agachás (gancho) o te cubrís (uppercut). Si no hay nocaut, deciden los jueces.
 - **Oleadas**: cada uno o dos días atacan tu base. La defendés peleando (no gasta energía) o con la misión de fuerza; si no, te saquean. Torretas y muralla te preparan.
 
+## Progresión
+- Tu **nivel y rango** (E, D, C, B, A, S, SS, SSS, Nacional, Monarca I, II, …) salen del promedio de Fuerza, Resistencia y Velocidad, que suben para siempre.
+- Los monstruos tienen nivel: la fuerza define tu daño, la resistencia cuánto te pegan y la velocidad los críticos.
+- **Equipo** (guantes, muñequeras, armadura, amuleto) con rarezas y mejoras en la forja, y **habilidades** que se activan con gestos.
+- **Torre del Abismo**: pisos infinitos con guardianes cada 10 y una pequeña historia.
+- **Gráfico de progreso** en la pestaña Cazador.
+- La **cámara cuenta** flexiones, sentadillas, fondos, puentes y planchas en la misión de fuerza.
+
 ## Cómo probarlo en la computadora
 Cualquier servidor estático sirve, por ejemplo:
 

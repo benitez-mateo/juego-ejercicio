@@ -194,3 +194,82 @@ export class LeanDetector {
     return null;
   }
 }
+
+// ---------- Contador de repeticiones para la misión de fuerza ----------
+// Mide un ángulo del cuerpo (codo, rodilla o cadera) y cuenta una repetición
+// cada vez que vas de la posición de descanso a la de esfuerzo y volvés.
+const ANG = {
+  codo: [[11, 13, 15], [12, 14, 16]],
+  rodilla: [[23, 25, 27], [24, 26, 28]],
+  cadera: [[11, 23, 25], [12, 24, 26]],
+  linea: [[11, 23, 27], [12, 24, 28]],
+};
+
+export const CAMERA_EXERCISES = {
+  flex: { joint: 'codo', rest: (a) => a > 150, work: (a) => a < 100, place: 'Poné el celu en el piso, de costado, a unos 2 metros. Que se vea todo tu cuerpo.' },
+  flexdiam: { joint: 'codo', rest: (a) => a > 150, work: (a) => a < 105, place: 'Celu en el piso, de costado, a unos 2 metros.' },
+  flexdecl: { joint: 'codo', rest: (a) => a > 150, work: (a) => a < 105, place: 'Celu en el piso, de costado, a unos 2 metros.' },
+  pike: { joint: 'codo', rest: (a) => a > 150, work: (a) => a < 110, place: 'Celu en el piso, de costado, a unos 2 metros.' },
+  fondos: { joint: 'codo', rest: (a) => a > 150, work: (a) => a < 105, place: 'Celu de costado, a la altura de la silla, a unos 2 metros.' },
+  bulg: { joint: 'rodilla', min: true, rest: (a) => a > 150, work: (a) => a < 110, place: 'Celu de costado, a la altura de la cintura, a unos 2-3 metros. Que se vean tus piernas.' },
+  sent313: { joint: 'rodilla', min: true, rest: (a) => a > 155, work: (a) => a < 110, place: 'Celu de frente o de costado, a la altura de la cintura, a unos 2-3 metros.' },
+  zancada: { joint: 'rodilla', min: true, rest: (a) => a > 150, work: (a) => a < 110, place: 'Celu de costado, a la altura de la cintura, a unos 2-3 metros.' },
+  puente: { joint: 'cadera', rest: (a) => a < 145, work: (a) => a > 163, place: 'Celu en el piso, de costado, a unos 2 metros.' },
+  plancha: { joint: 'linea', hold: (a, img) => a > 155 && horizontal(img), place: 'Celu en el piso, de costado, a unos 2 metros. Que se vea de la cabeza a los pies.' },
+  planchalat: { joint: 'linea', hold: (a, img) => a > 150 && horizontal(img), place: 'Celu en el piso, de frente a tu cuerpo, a unos 2 metros.' },
+  wallsit: { joint: 'rodilla', min: true, hold: (a) => a > 65 && a < 120, place: 'Celu de costado, a la altura de la cintura, a unos 2 metros.' },
+};
+
+function horizontal(img) {
+  const sh = img[11].visibility > img[12].visibility ? img[11] : img[12];
+  const an = img[27].visibility > img[28].visibility ? img[27] : img[28];
+  return Math.abs(sh.y - an.y) < Math.abs(sh.x - an.x) * 0.6;
+}
+
+export function jointAngle(img, idx, aspect = 4 / 3) {
+  const [a, b, c] = idx.map((i) => img[i]);
+  if (![a, b, c].every((p) => visible(p, 0.4))) return null;
+  const v1 = { x: (a.x - b.x) * aspect, y: a.y - b.y };
+  const v2 = { x: (c.x - b.x) * aspect, y: c.y - b.y };
+  const cos = (v1.x * v2.x + v1.y * v2.y) / (Math.hypot(v1.x, v1.y) * Math.hypot(v2.x, v2.y) || 1);
+  return (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
+}
+
+export class RepCounter {
+  constructor(exerciseId, aspect = 4 / 3) {
+    this.cfg = CAMERA_EXERCISES[exerciseId];
+    this.aspect = aspect;
+    this.reps = 0;
+    this.state = 'rest';
+    this.angle = null;
+    this.holdMs = 0;
+    this.holding = false;
+    this.lastT = null;
+    this.smooth = null;
+  }
+
+  measure(img) {
+    if (!img) return null;
+    const vals = ANG[this.cfg.joint].map((idx) => jointAngle(img, idx, this.aspect)).filter((v) => v !== null);
+    if (!vals.length) return null;
+    // Rodillas: la que más se dobla. Resto: el lado que mejor se ve (el primero visible).
+    return this.cfg.min ? Math.min(...vals) : vals[0];
+  }
+
+  update(img, t) {
+    const a = this.measure(img);
+    const dt = this.lastT === null ? 0 : Math.min(250, t - this.lastT);
+    this.lastT = t;
+    if (a === null) { this.holding = false; return null; }
+    this.smooth = this.smooth === null ? a : this.smooth * 0.5 + a * 0.5;
+    this.angle = this.smooth;
+    if (this.cfg.hold) {
+      this.holding = this.cfg.hold(this.smooth, img);
+      if (this.holding) this.holdMs += dt;
+      return null;
+    }
+    if (this.state === 'rest' && this.cfg.work(this.smooth)) { this.state = 'work'; return { type: 'half' }; }
+    if (this.state === 'work' && this.cfg.rest(this.smooth)) { this.state = 'rest'; this.reps += 1; return { type: 'rep', reps: this.reps }; }
+    return null;
+  }
+}

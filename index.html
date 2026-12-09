@@ -107,6 +107,21 @@
       <div class="results-inner" id="results-inner"></div>
     </section>
 
+    <!-- Contar repeticiones con la cámara -->
+    <section id="rep-cam" class="overlay hidden">
+      <div class="setup-inner">
+        <button class="close" id="btn-rep-cancel" aria-label="Cerrar">✕</button>
+        <h2 id="rep-title"></h2>
+        <p id="rep-place" class="muted small"></p>
+        <div class="cam-wrap big" id="rep-wrap">
+          <canvas id="rep-skeleton"></canvas>
+          <div class="rep-counter"><b id="rep-count">0</b><small id="rep-goal"></small></div>
+        </div>
+        <div id="rep-status" class="status"></div>
+        <button id="btn-rep-done" class="btn primary">Terminar serie</button>
+      </div>
+    </section>
+
     <!-- Descanso entre series de fuerza -->
     <section id="set-rest" class="overlay hidden">
       <div class="setup-inner center">

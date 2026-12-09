@@ -8,7 +8,7 @@ import { BoxingFight, rivalFor, rivalName } from './boxing.js';
 import { bossHp } from './content.js';
 import { sfx, unlock, configure as configureAudio, vibrate } from './audio.js';
 import * as music from './music.js';
-import { framingHint, isGuard } from './detectors.js';
+import { framingHint, isGuard, RepCounter, CAMERA_EXERCISES } from './detectors.js';
 import * as P from './progression.js';
 import { renderHunter } from './hunter.js';
 
@@ -804,7 +804,8 @@ function renderStrength() {
           <div class="row"><b>${esc(e.name)}</b><span class="pill">${e.target} ${e.unit === 'seg' ? 'seg' : 'reps'}</span></div>
           <p>${esc(e.tip)}</p>
           <div class="sets">${Array.from({ length: e.sets }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}
-            <button class="btn ${n >= e.sets ? 'ghost' : 'primary'}" data-set="${e.id}" ${n >= e.sets ? 'disabled' : ''}>${n >= e.sets ? 'Listo' : 'Serie hecha'}</button>
+            ${n < e.sets && CAMERA_EXERCISES[e.id] ? `<button class="btn primary" data-cam="${e.id}">📷 Contar</button>` : ''}
+            <button class="btn ${n >= e.sets ? 'ghost' : CAMERA_EXERCISES[e.id] ? '' : 'primary'}" data-set="${e.id}" ${n >= e.sets ? 'disabled' : ''}>${n >= e.sets ? 'Listo' : 'Serie hecha'}</button>
           </div>
         </div>`;
       }).join('')}
@@ -813,13 +814,17 @@ function renderStrength() {
       <div class="row"><span>${finished ? '¡Misión de fuerza completa!' : `${done.length} de ${total} series`}</span><span class="pill ${st.strength.claimed ? 'green' : 'gold'}">${st.strength.claimed ? 'Cobrado' : '+15 💎 +40 🔩'}</span></div>
       <div class="bar green" style="margin-top:8px"><i style="width:${(done.length / total) * 100}%"></i></div>
     </div>
-    <p class="small muted">Cada serie suma XP de FUERZA. Si una serie te sale muy fácil, el nivel sube y las repeticiones crecen solas.</p>
+    <p class="small muted">Cada serie suma XP de FUERZA. Con 📷 la cámara cuenta tus repeticiones y la serie vale un 50% más.</p>
   `;
-  document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => {
-    unlock();
-    const id = b.dataset.set;
+  document.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => { unlock(); openRepCam(plan.find((e) => e.id === b.dataset.cam), plan); }));
+  document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => { unlock(); completeSet(plan, b.dataset.set, false); }));
+}
+
+function completeSet(plan, id, verified) {
+  const total = plan.reduce((a, e) => a + e.sets, 0);
+  {
     st.strength.done.push(id);
-    const up = addStats({ fuerza: 8 });
+    const up = addStats({ fuerza: verified ? 12 : 8 });
     logDay({ sets: 1 });
     if (up.ups.length) setTimeout(() => toast('✨ ' + up.ups.join(' · '), 2500), 400);
     S.markTrained();
@@ -841,8 +846,85 @@ function renderStrength() {
     S.save();
     renderStrength();
     if (!allDone) startSetRest(plan, id);
-  }));
+  }
 }
+
+// ---------- Contar repeticiones con la cámara ----------
+let repCounter = null;
+let repState = null;
+async function openRepCam(ex, plan) {
+  const cfg = CAMERA_EXERCISES[ex.id];
+  const hold = !!cfg.hold;
+  repState = { ex, plan, done: false };
+  $('#rep-title').textContent = ex.name;
+  $('#rep-place').textContent = cfg.place;
+  $('#rep-goal').textContent = hold ? `Objetivo: ${ex.target} segundos` : `Objetivo: ${ex.target} repeticiones`;
+  $('#rep-count').textContent = '0';
+  $('#rep-status').textContent = '';
+  $('#rep-cam').classList.remove('hidden');
+  $('#rep-wrap').prepend($('#video'));
+  try {
+    const Pm = await getPose();
+    tracker = tracker || new Pm.Tracker($('#video'));
+    if (!tracker.running) await tracker.start((m) => { $('#rep-status').textContent = m; });
+    $('#rep-status').textContent = 'Ponete en posición';
+  } catch (e) {
+    $('#rep-status').textContent = `No se pudo usar la cámara: ${e.message || e}. Podés marcar la serie a mano.`;
+    return;
+  }
+  const v = $('#video');
+  repCounter = new RepCounter(ex.id, (v.videoWidth || 4) / (v.videoHeight || 3));
+  const canvas = $('#rep-skeleton');
+  const ctx2 = canvas.getContext('2d');
+  tracker.onFrame = (f) => {
+    const r = canvas.getBoundingClientRect();
+    if (canvas.width !== Math.round(r.width)) { canvas.width = Math.round(r.width); canvas.height = Math.round(r.height); }
+    poseMod.drawSkeleton(ctx2, f.img, canvas.width, canvas.height);
+    if (!repState || repState.done) return;
+    const ev = repCounter.update(f.img, f.t);
+    const ang = repCounter.angle;
+    if (hold) {
+      const secs = Math.floor(repCounter.holdMs / 1000);
+      $('#rep-count').textContent = String(secs);
+      $('#rep-status').textContent = ang === null ? 'No te veo bien: revisá dónde está el celu' : repCounter.holding ? '¡Bien! Aguantá…' : 'Ponete en posición (el tiempo corre solo cuando la postura es correcta)';
+      if (secs !== repState.lastSec) { repState.lastSec = secs; if (repCounter.holding && secs > 0) sfx.click(); }
+      if (secs >= ex.target) finishRepSet(true);
+    } else {
+      $('#rep-status').textContent = ang === null ? 'No te veo bien: revisá dónde está el celu' : repCounter.state === 'work' ? '¡Abajo! Ahora subí' : `Ángulo ${Math.round(ang)}°`;
+      if (ev?.type === 'rep') {
+        $('#rep-count').textContent = String(ev.reps);
+        sfx.coin();
+        vibrate(40);
+        if (ev.reps >= ex.target) finishRepSet(true);
+      }
+    }
+  };
+}
+
+function finishRepSet(auto) {
+  if (!repState || repState.done) return;
+  repState.done = true;
+  const { ex, plan } = repState;
+  const count = repCounter ? (CAMERA_EXERCISES[ex.id].hold ? Math.floor(repCounter.holdMs / 1000) : repCounter.reps) : 0;
+  const ok = count >= ex.target || (count >= ex.target * 0.6 && !auto);
+  closeRepCam();
+  if (ok) {
+    sfx.win();
+    toast(`✅ ${count} ${CAMERA_EXERCISES[ex.id].hold ? 'segundos' : 'repeticiones'} verificadas`, 2000);
+    completeSet(plan, ex.id, true);
+  } else {
+    toast(`La cámara contó ${count}. Necesitás al menos ${Math.ceil(ex.target * 0.6)} para que cuente la serie.`, 3000);
+  }
+}
+
+function closeRepCam() {
+  $('#rep-cam').classList.add('hidden');
+  if (tracker) tracker.onFrame = () => {};
+  stopCamera();
+  $('.cam-wrap.big').prepend($('#video'));
+}
+$('#btn-rep-done').addEventListener('click', () => finishRepSet(false));
+$('#btn-rep-cancel').addEventListener('click', () => { if (repState) repState.done = true; closeRepCam(); });
 
 function startSetRest(plan, lastId) {
   const ex = plan.find((e) => e.id === lastId);
@@ -1006,6 +1088,8 @@ function renderSettings() {
       <p class="small">Apoyá el celu a unos 2 metros, a la altura del pecho, y hacé sombra de boxeo. Cada golpe que detecta la cámara le pega al jefe.</p>
       <p class="small">Cuando escuches <b>"Agachate"</b>, hacé una sentadilla. Cuando escuches <b>"Guardia"</b>, subí las dos manos a la cara. Si esquivás o bloqueás, tu daño sube por 3 segundos.</p>
       <p class="small">En el <b>🥊 Ring de sombras</b> peleás contra boxeadores rivales, uno por día. Con la guardia arriba tus golpes pegan poco: esperá a que se abra (dice <b>¡ABIERTO!</b>) o esquivá y contraatacá. Cuando escuches <b>"Izquierda"</b> o <b>"Derecha"</b>, mové la cabeza y el torso para ese lado sin mover los pies; <b>"Abajo"</b> es agacharte y <b>"Guardia"</b> es cubrirte. Si no hay nocaut, deciden los jueces. En la compu: A y D para esquivar.</p>
+      <p class="small">En los <b>portales</b> peleás contra 10 monstruos y después el jefe. Tus stats deciden cuánto pegás y cuánto te pegan: un monstruo de tu nivel es parejo, uno 10 niveles más bajo cae enseguida. Si matás al jefe antes de tiempo, seguí pegando: cada monstruo extra es botín.</p>
+      <p class="small"><b>Habilidades</b>: el Golpe cargado se activa manteniendo la guardia 1,5 s, y la Furia haciendo 2 sentadillas seguidas cuando no te atacan. En la compu: C y F.</p>
       <p class="small">En la <b>Ráfaga</b> tu daño se duplica: golpeá lo más rápido que puedas durante 8 segundos.</p>
       <p class="small">Si la cámara cuenta golpes de más o de menos, ajustá la sensibilidad. En la computadora, el modo prueba usa J/K para golpear, S para agacharte y G para la guardia.</p>
     </div>
