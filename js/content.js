@@ -81,6 +81,9 @@ export const EXERCISES = [
   { id: 'flexdecl', name: 'Flexiones con pies en la silla', unit: 'reps', base: 8, group: 'empuje', tip: 'Pies sobre la silla. Trabaja más el hombro y la parte alta del pecho.' },
   { id: 'pike', name: 'Flexiones pike', unit: 'reps', base: 8, group: 'empuje', tip: 'Cadera bien arriba, como una V invertida. Bajá la cabeza hacia el piso.' },
   { id: 'fondos', name: 'Fondos en la silla', unit: 'reps', base: 12, group: 'empuje', tip: 'Manos en el borde de la silla, bajá hasta 90° de codo.' },
+  { id: 'remo', name: 'Remo a un brazo con mancuerna (por brazo)', unit: 'reps', base: 12, max: 20, group: 'tiron', tip: 'Mano y rodilla en la silla, espalda recta. Subí rápido, 1 s arriba apretando la espalda, bajá en 3 s.' },
+  { id: 'vuelos', name: 'Vuelos posteriores inclinado', unit: 'reps', base: 12, max: 20, group: 'tiron', tip: 'Inclinado hacia adelante, una mancuerna en cada mano. Abrí los brazos hacia los costados, lento, apretando atrás de los hombros.' },
+  { id: 'ytw', name: 'Y-T-W boca abajo', unit: 'seg', base: 30, max: 60, group: 'tiron', tip: 'Boca abajo en la colchoneta. Brazos en Y, después T, después W, 5 s cada una, apretando la espalda.' },
   { id: 'bulg', name: 'Sentadilla búlgara (por pierna)', unit: 'reps', base: 8, group: 'piernas', tip: 'Pie de atrás sobre la silla. Bajá lento, sin golpear la rodilla.' },
   { id: 'sent313', name: 'Sentadilla lenta 3-1-3', unit: 'reps', base: 12, group: 'piernas', tip: '3 segundos para bajar, 1 abajo, 3 para subir.' },
   { id: 'zancada', name: 'Zancada hacia atrás (por pierna)', unit: 'reps', base: 10, group: 'piernas', tip: 'Paso atrás suave, apoyando la punta sin hacer ruido.' },
@@ -92,14 +95,15 @@ export const EXERCISES = [
   { id: 'hollow', name: 'Hollow hold', unit: 'seg', base: 25, group: 'core', tip: 'Boca arriba, zona lumbar pegada al piso, brazos y piernas estirados.' },
 ];
 
-// Rutina de fuerza del día: un ejercicio de empuje, uno de piernas y uno de core, 3 series cada uno.
+// Rutina de fuerza del día: empuje, tirón (espalda, para equilibrar el boxeo), piernas y core, 3 series cada uno.
+// El remo sale 2 de cada 3 días: es el tirón principal.
 export function todaysStrength(state, fuerzaLevel) {
   const r = rng('fuerza-' + dayKey());
   const by = (g) => EXERCISES.filter((e) => e.group === g);
   const scale = 1 + (fuerzaLevel - 1) * 0.08;
-  return ['empuje', 'piernas', 'core'].map((g) => {
-    const e = pick(r, by(g));
-    const target = Math.round(e.base * scale);
+  return ['empuje', 'tiron', 'piernas', 'core'].map((g) => {
+    const e = g === 'tiron' && r() < 0.67 ? EXERCISES.find((x) => x.id === 'remo') : pick(r, by(g));
+    const target = Math.min(e.max || Infinity, Math.round(e.base * scale));
     return { ...e, target, sets: 3 };
   });
 }

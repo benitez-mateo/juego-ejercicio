@@ -39,6 +39,7 @@
         <button class="close" id="setup-close" aria-label="Volver">✕</button>
         <h2 id="setup-title">Preparate</h2>
         <p id="setup-boss" class="muted"></p>
+        <p class="small muted">👊 No trabes el codo: golpeá y volvé rápido a la guardia.</p>
         <div class="cam-wrap big">
           <video id="video" playsinline muted></video>
           <canvas id="skeleton"></canvas>
@@ -121,6 +122,21 @@
         </div>
         <div id="rep-status" class="status"></div>
         <button id="btn-rep-done" class="btn primary">Terminar serie</button>
+      </div>
+    </section>
+
+    <!-- Evaluación del Gremio -->
+    <section id="eval" class="overlay hidden">
+      <div class="setup-inner">
+        <button class="close" id="btn-eval-close" aria-label="Cerrar">✕</button>
+        <div id="eval-body"></div>
+        <div class="cam-wrap big hidden" id="eval-wrap">
+          <canvas id="eval-skeleton"></canvas>
+          <div class="rep-counter"><b id="eval-count">0</b><small id="eval-goal"></small></div>
+          <div class="eval-timer" id="eval-timer"></div>
+        </div>
+        <div id="eval-status" class="status"></div>
+        <div id="eval-actions" class="eval-actions"></div>
       </div>
     </section>
 

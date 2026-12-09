@@ -56,6 +56,13 @@ export function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* sin espacio */ }
 }
 
+// Carga una partida desde una copia (Ajustes → Datos → Recuperar copia).
+export function importState(saved) {
+  localStorage.setItem(KEY, JSON.stringify(saved));
+  state = null;
+  return load();
+}
+
 export function reset() {
   localStorage.removeItem(KEY);
   state = null;

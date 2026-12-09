@@ -46,7 +46,38 @@ export function hunterLevel(st) {
   return (l.fuerza + l.resistencia + l.velocidad) / 3;
 }
 
-export function hunterRank(st) { return rankFor(Math.floor(hunterLevel(st))); }
+// Rango que te dan tus stats (sin contar la Evaluación del Gremio).
+export function potentialRank(st) { return rankFor(Math.floor(hunterLevel(st))); }
+
+// Rango oficial: para pasar a la letra siguiente hay que aprobar la Evaluación del Gremio.
+// Mientras tanto te quedás en la última división de tu rango, "listo para ascender".
+// Las divisiones dentro de una letra (I, II, III) y los Monarca II, III… se suben solas.
+export function hunterRank(st) {
+  const pot = potentialRank(st);
+  const official = st.guild ? st.guild.rank : pot.index;
+  if (pot.index <= official) return pot;
+  const capped = rankFor(RANK_TABLE[official + 1].from - 1);
+  return { ...capped, ready: true, potential: pot, target: official + 1 };
+}
+
+// Partidas viejas: conservan el rango que ya tenían.
+export function ensureGuild(st) {
+  if (!st.guild) st.guild = { rank: potentialRank(st).index, history: [], lastDay: '' };
+  st.guild.history ||= [];
+}
+
+// ---------- Evaluación del Gremio ----------
+// Tres pruebas con la cámara. Se aprueba con 2 de 3. Los mínimos suben con el rango al que aspirás.
+export const EVAL_TESTS = [
+  { id: 'golpes', name: 'Golpes en 30 segundos', icon: '👊', unit: 'golpes', min: (t) => 35 + 8 * t },
+  { id: 'flex', name: 'Flexiones en 60 segundos', icon: '💪', unit: 'flexiones', min: (t) => 10 + 4 * t },
+  { id: 'pared', name: 'Sentadilla en la pared', icon: '🧱', unit: 'segundos', min: (t) => 30 + 10 * t },
+];
+export const evalReward = (t) => 40 * t;
+export function evalAvailable(st) {
+  const r = hunterRank(st);
+  return { ready: !!r.ready, triedToday: st.guild?.lastDay === dayKey(), target: r.target };
+}
 
 // Puntos de habilidad: uno por cada nivel que subiste en cualquier stat.
 export function skillPoints(st) {
@@ -89,7 +120,8 @@ export function combatStats(st, baseDmgBonus = 1) {
   const levels = statLevels(st);
   const g = gearBonuses(st);
   const sk = st.skills || {};
-  const atk = (8 * 1.06 ** (levels.fuerza - 1) + g.flatAtk) * baseDmgBonus;
+  const guildBonus = 1 + 0.05 * (st.guild?.rank || 0); // +5 % de daño por cada rango oficial
+  const atk = (8 * 1.06 ** (levels.fuerza - 1) + g.flatAtk) * baseDmgBonus * guildBonus;
   return {
     levels,
     atk,
@@ -104,6 +136,7 @@ export function combatStats(st, baseDmgBonus = 1) {
     secondWind: sk.aliento ? 0.2 + 0.1 * (sk.aliento - 1) : 0,
     charge: sk.cargado ? { mult: 4 + sk.cargado + g.chargeBonus, cd: Math.max(8000, 25000 - 1500 * sk.cargado) } : null,
     fury: sk.furia ? { mult: 1.4 + 0.05 * sk.furia, ms: 8000 + 1000 * sk.furia, cd: Math.max(20000, 50000 - 3000 * sk.furia) } : null,
+    guildBonus,
     loot: g.loot,
     cooldown: g.cooldown,
   };

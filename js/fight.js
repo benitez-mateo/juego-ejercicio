@@ -327,7 +327,7 @@ export class Fight {
     const cfg = {
       grab: { label: '¡AGARRE!', voice: 'Te agarró. Bajá y aguantá', hint: 'Sentadilla isométrica: quedate abajo', need: 8 + lvl * 2, time: 3000 },
       quake: { label: '¡TERREMOTO!', voice: 'Terremoto. Cinco sentadillas', hint: 'Sentadillas lentas, sin saltar', need: 5, time: 16000 },
-      knees: { label: '¡RODILLAZOS!', voice: 'Rodillas al pecho', hint: 'De pie, rodillas al pecho alternadas', need: 10 + lvl * 2, time: 14000 },
+      knees: { label: '¡RODILLAZOS!', voice: 'Rodillas al pecho', hint: 'De pie, rodillas al pecho alternadas. Pisá suave', need: 10 + lvl * 2, time: 14000 },
     }[type];
     this.exercise = { type, ...cfg, start: now, phase: 'warn', goAt: now + 1600, count: 0, holdMs: 0, lastDown: now };
     this.showBanner(cfg.label, cfg.hint, '#ff9a3c', 1600);

@@ -590,6 +590,24 @@ body::after {
 .panel.session.done { border-color: rgba(95,255,176,.5); }
 .test-pad.ring .no-ring { display: none; }
 
+/* Evaluación del Gremio */
+.eval-card { border-color: var(--rc); box-shadow: 0 0 18px color-mix(in srgb, var(--rc) 35%, transparent); }
+.eval-list { display: grid; gap: 8px; margin: 12px 0; }
+.eval-item { display: flex; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid rgba(120,180,255,.25); border-radius: 6px; background: rgba(10,20,40,.5); }
+.eval-item.ok { border-color: #5fd38a; }
+.eval-item.fail { border-color: #ff4d6d; opacity: .85; }
+.eval-step { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: #9fd8ff; }
+.eval-timer { position: absolute; top: 10px; right: 14px; font-size: 40px; font-weight: 900; text-shadow: 0 0 14px rgba(0,0,0,.9); }
+.eval-result { text-align: center; margin: 18px 0; font-size: 18px; }
+.eval-result b { display: block; font-size: 64px; line-height: 1; }
+.eval-result small { display: block; margin-top: 6px; font-weight: 700; }
+.eval-result.ok b, .eval-result.ok small { color: #5fd38a; }
+.eval-result.fail b, .eval-result.fail small { color: #ff4d6d; }
+.eval-actions { display: grid; gap: 8px; margin-top: 10px; }
+.guild-hist { width: 100%; border-collapse: collapse; font-size: 13px; }
+.guild-hist th, .guild-hist td { padding: 6px 4px; text-align: right; border-bottom: 1px solid rgba(120,180,255,.15); }
+.guild-hist th:first-child, .guild-hist td:first-child { text-align: left; }
+
 /* Daño fantasma en la barra del enemigo */
 .bar.boss { position: relative; }
 .bar.boss > .ghost { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: linear-gradient(90deg, #fff3c4, #ffd27a); border-radius: 2px; opacity: .9; box-shadow: 0 0 10px rgba(255, 220, 140, .7); }
