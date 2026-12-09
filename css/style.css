@@ -360,7 +360,6 @@ body::after {
   background: linear-gradient(180deg, rgba(30, 40, 90, .55), rgba(14, 14, 36, .82));
   border-color: rgba(95, 190, 255, .35);
   border-radius: 6px;
-  backdrop-filter: blur(6px);
   overflow: hidden;
 }
 .panel::before {
@@ -468,6 +467,12 @@ body::after {
 @keyframes combo { from { transform: scale(1.25); } }
 .cam-wrap { border-radius: 6px; }
 .result-title { font-size: 40px; letter-spacing: .06em; text-shadow: 0 0 24px currentColor; }
+
+/* Rendimiento: en la pelea no se dibuja nada de lo que queda tapado */
+#app:has(#fight:not(.hidden)) #tabs, #app:has(#fight:not(.hidden)) #nav { visibility: hidden; }
+/* Calidad baja: sin animaciones decorativas ni desenfoques */
+body.lite *, body.lite *::before, body.lite *::after { animation-iteration-count: 1 !important; backdrop-filter: none !important; }
+body.lite .rank-badge, body.lite .logo, body.lite .base-scene .bld, body.lite .base-map .tile { filter: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

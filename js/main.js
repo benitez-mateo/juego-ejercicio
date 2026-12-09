@@ -3,7 +3,7 @@ import * as S from './state.js';
 import * as Base from './base.js';
 import { todaysPortals, todaysMission, missionProgress, todaysStrength } from './content.js';
 import { standings, myPosition, lastWeekResult, ago, WEEK_REWARDS, nemesisOf, rivalLine, leagueFeed, rankChanges, ghostFor } from './league.js';
-import { Fight } from './fight.js';
+import { Fight, gfxLevel } from './fight.js';
 import { BoxingFight, rivalFor, rivalName } from './boxing.js';
 import { bossHp } from './content.js';
 import { sfx, unlock, configure as configureAudio, vibrate, say } from './audio.js';
@@ -45,6 +45,9 @@ function prepareState() {
   S.save();
 }
 prepareState();
+// Calidad baja: sin animaciones decorativas ni desenfoques en los menús.
+function applyGfx() { document.body.classList.toggle('lite', gfxLevel(st.settings.graphics) === 0); }
+applyGfx();
 configureAudio({ sound: st.settings.sound, voice: st.settings.voice });
 music.configure({ enabled: st.settings.music, volume: st.settings.musicVol, style: st.settings.musicStyle === 'auto' ? undefined : st.settings.musicStyle });
 
@@ -1599,6 +1602,7 @@ function renderSettings() {
       <div class="field"><span>Duración de cada ronda</span><select id="set-roundSec">${opt([45, 60, 90, 120], s.roundSec, ' s')}</select></div>
       <div class="field"><span>Descanso entre rondas</span><select id="set-restSec">${opt([15, 20, 30, 45], s.restSec, ' s')}</select></div>
       <div class="field"><span>Sensibilidad de golpes</span><input type="range" id="set-sens" min="0.5" max="1.5" step="0.1" value="${s.sensitivity}"></div>
+      <div class="field"><span>Calidad gráfica</span><select id="set-graphics">${[['auto', 'Automática'], ['alta', 'Alta'], ['baja', 'Baja (más fluido)']].map(([v, l]) => `<option value="${v}" ${(s.graphics || 'auto') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="field"><span>Voz de avisos</span><input type="checkbox" id="set-voice" ${s.voice ? 'checked' : ''}></div>
       <div class="field"><span>Sonidos</span><input type="checkbox" id="set-sound" ${s.sound ? 'checked' : ''}></div>
       <div class="field"><span>Fantasma del némesis en los portales</span><input type="checkbox" id="set-ghost" ${s.ghost ? 'checked' : ''}></div>
@@ -1657,6 +1661,7 @@ function renderSettings() {
   bind('#set-restSec', (el) => { s.restSec = Number(el.value); });
   bind('#set-sens', (el) => { s.sensitivity = Number(el.value); });
   bind('#set-voice', (el) => { s.voice = el.checked; });
+  bind('#set-graphics', (el) => { s.graphics = el.value; applyGfx(); });
   bind('#set-sound', (el) => { s.sound = el.checked; });
   bind('#set-test', (el) => { s.testMode = el.checked; });
   bind('#set-ghost', (el) => { s.ghost = el.checked; });
