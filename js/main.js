@@ -3,7 +3,7 @@ import * as S from './state.js';
 import * as Base from './base.js';
 import { todaysPortals, todaysMission, missionProgress, todaysStrength } from './content.js';
 import { standings, myPosition, lastWeekResult, ago, WEEK_REWARDS, nemesisOf, rivalLine, leagueFeed, rankChanges, ghostFor } from './league.js';
-import { Fight } from './fight.js';
+import { Fight, gfxLevel } from './fight.js';
 import { BoxingFight, rivalFor, rivalName } from './boxing.js';
 import { bossHp } from './content.js';
 import { sfx, unlock, configure as configureAudio, vibrate, say } from './audio.js';
@@ -17,6 +17,8 @@ import { iconize } from './icons.js';
 import * as Notice from './notices.js';
 import * as Cine from './cinematics.js';
 import * as Tr from './training.js';
+import * as Army from './army.js';
+import * as Tech from './technique.js';
 import { openEvaluation, closeEvaluation, evalInput, evalOpen, openWarmup } from './eval.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -27,6 +29,7 @@ let st = S.load();
 function prepareState() {
   if (!st.base) st.base = Base.newBase();
   st.skills ||= {};
+  Army.ensureArmy(st);
   Tr.ensureTraining(st);
   st.league ||= { week: '', above: [] };
   st.settings.ghost ??= true; // fantasma del némesis en los portales
@@ -39,10 +42,13 @@ function prepareState() {
   st.ring ||= { level: 0, day: '', wins: 0, losses: 0 };
   st.settings.cinematics ??= true; // portal, jefe y subida de rango
   st.settings.intro ??= 'auto'; // auto: completa la primera vez y después corta
-  Base.tick(st.base);
+  econTick();
   S.save();
 }
 prepareState();
+// Calidad baja: sin animaciones decorativas ni desenfoques en los menús.
+function applyGfx() { document.body.classList.toggle('lite', gfxLevel(st.settings.graphics) === 0); }
+applyGfx();
 configureAudio({ sound: st.settings.sound, voice: st.settings.voice });
 music.configure({ enabled: st.settings.music, volume: st.settings.musicVol, style: st.settings.musicStyle === 'auto' ? undefined : st.settings.musicStyle });
 
@@ -111,9 +117,19 @@ function addStats(gain) {
   return { real, ups, rankUp: rankAfter !== rankBefore ? rankAfter : null };
 }
 
+// La base vieja ya no produce ni recibe oleadas: ahora produce el cuartel del ejército.
+// La forja sube con tu rango oficial del Gremio.
+function econTick() {
+  if (st.base.raid) st.base.raid = null;
+  st.base.lv.forja = Math.max(st.base.lv.forja || 0, (st.guild?.rank || 0) + 1);
+  return Army.tick(st);
+}
+
 function combatFor() {
   Base.migrate(st.base);
-  return P.combatStats(st, Base.damageBonus(st.base));
+  const c = P.combatStats(st, Base.damageBonus(st.base));
+  c.loot += Army.squadBonuses(st).loot;
+  return c;
 }
 
 // Botín de monstruos: objetos que caen al matar.
@@ -360,7 +376,7 @@ function showTab(name) {
 function render() {
   S.rollDay();
   st.base.powerScale = 1.06 ** (P.hunterLevel(st) - 1);
-  Base.tick(st.base);
+  econTick();
   ({ inicio: renderHome, cazador: renderHunterTab, fuerza: renderStrength, base: renderBase, liga: renderLeague, ajustes: renderSettings })[currentTab]();
   iconize($('#tab-' + currentTab));
 }
@@ -467,9 +483,9 @@ function renderHome() {
         <div class="small muted">de ${list.length} cazadores</div>
       </div>
       <div class="panel" data-go="base" role="button">
-        <h3>Base</h3>
-        <div class="big-num">💎 ${S.fmt(st.base.res.cristales)}</div>
-        <div class="small muted">${boostOn ? '⚡ Producción x2 activa' : 'Entrená para producir x2'}</div>
+        <h3>Ejército</h3>
+        <div class="big-num">⚔️ ${Object.keys(Army.ensureArmy(st).allies).length}</div>
+        <div class="small muted">aliados · 💎 ${S.fmt(st.base.res.cristales)}</div>
       </div>
     </div>
   `;
@@ -522,7 +538,7 @@ function sessionCard() {
     return `<div class="panel session"><div class="row"><span>⚡ Sesión en curso · paso ${session.idx + 1} de ${session.steps.length}</span><button class="mini" data-session-go>Seguir</button></div><div class="small muted">${esc(step?.label || '')}</div></div>`;
   }
   const steps = sessionPlan();
-  if (!steps.length) return `<div class="panel session done"><b>✅ Ya entrenaste todo lo de hoy.</b><div class="small muted">Mañana hay portales nuevos. Si querés más, la Torre y la base siguen abiertas.</div></div>`;
+  if (!steps.length) return `<div class="panel session done"><b>✅ Ya entrenaste todo lo de hoy.</b><div class="small muted">Mañana hay portales nuevos. Si querés más, la Torre sigue abierta y tu ejército sigue produciendo.</div></div>`;
   const min = Math.round(steps.reduce((a, x) => a + x.min, 0));
   return `<button class="session-btn" data-session>
     <span class="t">⚡ ENTRENAR HOY</span>
@@ -602,6 +618,7 @@ function showSessionSummary() {
       <span class="pill">+${S.fmt(T.chatarra)} 🔩</span>
     </div>
     ${T.drops.length ? `<div class="drops"><h3>Botín de la sesión</h3>${T.drops.map((it) => `<div class="drop" style="--rc:${P.RARITIES[it.rarity].color}">${P.itemIcon(it)} <b>${esc(P.itemName(it))}</b> <small>${P.RARITIES[it.rarity].name} · Nv ${it.level}</small></div>`).join('')}</div>` : ''}
+    ${Tech.hasData(st) ? '<button class="btn" id="btn-coach-open">🧠 Ver análisis de tu técnica</button>' : ''}
     <p class="small" style="text-align:center">🧘 Vuelta a la calma: 1 minuto respirando lento y estirando pecho y cadera. Y tomá agua.</p>
     <p class="muted small" style="text-align:center">Mañana te esperan 3 portales nuevos y otro rival en el ring.</p>
     <button class="btn primary" id="btn-results-ok">Volver al inicio</button>
@@ -609,6 +626,45 @@ function showSessionSummary() {
   $('#results').classList.remove('hidden');
   sfx.win();
   $('#btn-results-ok').addEventListener('click', () => { $('#results').classList.add('hidden'); showTab('inicio'); });
+  $('#btn-coach-open')?.addEventListener('click', () => openCoach());
+}
+
+// ---------- Entrenador de técnica ----------
+function openCoach() {
+  const { tips, good } = Tech.analyze(st);
+  const hasKey = !!Tech.getKey();
+  $('#coach-body').innerHTML = `
+    <h2>🧠 Tu técnica de hoy</h2>
+    ${tips.length ? `<h3>A mejorar</h3><ul class="coach-list">${tips.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${good.length ? `<h3>Bien hecho</h3><ul class="coach-list good">${good.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    <div id="coach-ai"></div>
+    <div class="coach-actions">
+      ${hasKey ? '<button class="btn primary" id="btn-coach-ai">✨ Preguntarle a la IA</button>' : '<p class="small muted">Para que la IA de Google te dé consejos, pegá tu clave gratis en Ajustes → Entrenador de técnica.</p>'}
+      <button class="btn" id="btn-coach-copy">📋 Copiar resumen para ChatGPT</button>
+      <button class="btn ghost" id="btn-coach-close">Cerrar</button>
+    </div>`;
+  $('#coach').classList.remove('hidden');
+  $('#btn-coach-close').addEventListener('click', () => $('#coach').classList.add('hidden'));
+  $('#btn-coach-copy').addEventListener('click', async () => {
+    const txt = Tech.summaryText(st);
+    try { await navigator.clipboard.writeText(txt); toast('📋 Copiado. Pegalo en ChatGPT o Claude.', 2500); } catch {
+      $('#coach-ai').innerHTML = `<p class="small muted">No pude copiar solo. Mantené apretado el texto para copiarlo:</p><textarea class="coach-text" readonly>${esc(txt)}</textarea>`;
+    }
+  });
+  $('#btn-coach-ai')?.addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    b.textContent = 'Pensando…';
+    try {
+      const txt = await Tech.askGemini(st);
+      $('#coach-ai').innerHTML = `<h3>✨ La IA dice</h3><div class="coach-ai-text">${esc(txt).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>')}</div>`;
+      b.remove();
+    } catch (err) {
+      $('#coach-ai').innerHTML = `<p class="small" style="color:#ff8a9e">${esc(err.message || err)}</p>`;
+      b.disabled = false;
+      b.textContent = '✨ Preguntarle a la IA';
+    }
+  });
 }
 
 // ---------- Preparación de la cámara ----------
@@ -816,11 +872,14 @@ function beginFight(testMode) {
   // Fantasma del némesis: lo que haría tu rival en este mismo portal.
   const ghost = !portal.kind && st.settings.ghost ? ghostFor(st, standings(st)) : null;
   $('#hud-rival').classList.toggle('hidden', !ghost);
+  // Escuadrón del ejército: pelea a tu lado (menos en el ring, que es mano a mano).
+  const squad = portal.kind === 'ring' ? null : Army.squadBonuses(st);
   fight = window.__fight = new FightClass({
     portal,
     settings: fightSettings(portal),
     combat,
-    taken: P.damageTakenFactor(portal.level || Math.round(P.hunterLevel(st)), combat),
+    allies: squad?.strikers.map((x) => ({ ...x })) || [],
+    taken: P.damageTakenFactor(portal.level || Math.round(P.hunterLevel(st)), combat) * (1 - (squad?.guard || 0)),
     canvas: $('#arena'),
     hud: { update: updateHud, onRest: showRest },
     onEnd: endFight,
@@ -999,13 +1058,14 @@ function endFight(sum) {
   const isRaid = sum.portal.kind === 'raid';
   let raidLoot = null;
   if (isRaid) {
-    Base.tick(st.base);
+    econTick();
     raidLoot = Base.damageRaid(st.base, sum.damage);
   }
   const combat = combatFor();
   const isTower = sum.portal.kind === 'tower';
   const lootMult = 1 + combat.loot;
   let cristales = isRaid ? Math.round(sum.punches / 40) : Math.round(((win ? 14 : 4) * tier.reward + sum.punches / 40) * (isTower ? 0.5 : 1));
+  if (sum.portal.kind !== 'ring') cristales = Math.round(cristales * (1 + Army.squadBonuses(st).crystals)); // exploradores y recolectores del escuadrón
   const chatarra = Math.round((sum.punches * 0.6 + sum.squats * 3 + (sum.kills || 0) * 4 + (sum.lootKills || 0) * 10) * lootMult);
   let towerLine = '';
   if (isTower && win) {
@@ -1032,7 +1092,16 @@ function endFight(sum) {
   addToSession({ ...up.real, cristales: cristales + (raidLoot?.cristales || 0), chatarra: chatarra + (raidLoot?.chatarra || 0), punches: sum.punches, kills: (sum.kills || 0) + (sum.lootKills || 0) + (sum.bossDefeated ? 1 : 0), squats: sum.squats, drops, wins: win ? 1 : 0 });
   st.base.res.cristales += cristales;
   st.base.res.chatarra += chatarra;
-  Base.boost(st.base, 2);
+  Tech.recordFight(st, sum);
+  // Cada energía gastada te deja un aliado.
+  let capLine = '';
+  if (!sum.portal.kind) {
+    const cap = Army.capture(st, { bossName: sum.portal.boss.name, bossDefeated: !!sum.bossDefeated, seed: sum.damage + sum.punches, tierOffset: sum.portal.tier?.offset || 0 });
+    const role = Army.ROLES[cap.sp.role];
+    capLine = cap.isNew
+      ? `<div class="record" style="font-size:18px">🎖️ ¡${esc(cap.sp.name)} se unió a tu ejército! <small>${role.icon} ${role.name}</small></div>`
+      : `<div class="record">🎖️ Otro ${esc(cap.sp.name)}: ${cap.up ? `¡subió a nivel ${cap.lvl}!` : 'suma experiencia'}</div>`;
+  }
 
   const r = st.records;
   r.bestPps = Math.max(r.bestPps, sum.bestPps);
@@ -1111,6 +1180,7 @@ function endFight(sum) {
     ${ringLine}
     ${towerLine}
     ${ghostLine}
+    ${capLine}
     ${up.rankUp ? `<div class="record" style="font-size:20px">⬆️ ¡Subiste a rango ${esc(up.rankUp)}!</div>` : ''}
     ${up.ups.map((x) => `<div class="record">✨ ${esc(x)}</div>`).join('')}
     ${sum.portal.horde ? `<div class="result-sub">Monstruos derrotados: ${sum.kills + (sum.lootKills || 0)}${sum.bossDefeated ? ' + el jefe' : ''}</div>` : ''}
@@ -1133,7 +1203,7 @@ function endFight(sum) {
       <span class="pill green">⚡ +${gain.velocidad}</span>
     </div>
     ${drops.length ? `<div class="drops"><h3>Botín</h3>${drops.map((it) => `<div class="drop" style="--rc:${P.RARITIES[it.rarity].color}">${P.itemIcon(it)} <b>${esc(P.itemName(it))}</b> <small>${P.RARITIES[it.rarity].name} · Nv ${it.level}</small></div>`).join('')}<div class="small muted">Equipalo en la pestaña Cazador.</div></div>` : ''}
-    <p class="muted small" style="text-align:center">${isRaid && !raidLoot ? 'La base sigue sin producir hasta que frenes la oleada.' : 'Tu base produce el doble durante 2 horas.'}</p>
+    <p class="muted small" style="text-align:center">${isRaid && !raidLoot ? '' : 'Tu ejército te espera en la pestaña Ejército.'}</p>
     <button class="btn primary" id="btn-results-ok">${session ? (session.steps[session.idx + 1] ? `Siguiente: ${esc(session.steps[session.idx + 1].label)} →` : 'Ver resumen de la sesión') : 'Continuar'}</button>
   `;
   iconize($('#results-inner'));
@@ -1184,8 +1254,10 @@ function renderStrength() {
       <div class="row"><span>${finished ? '¡Misión de fuerza completa!' : `${nDone} de ${total} series`}</span><span class="pill ${st.strength.claimed ? 'green' : 'gold'}">${st.strength.claimed ? 'Cobrado' : '+15 💎 +40 🔩'}</span></div>
       <div class="bar green" style="margin-top:8px"><i style="width:${(nDone / total) * 100}%"></i></div>
     </div>
+    ${Tech.hasData(st) ? '<button class="btn" data-coach>🧠 Ver análisis de tu técnica</button>' : ''}
     <p class="small muted">Cada serie suma XP de FUERZA. Con 📷 la cámara cuenta tus repeticiones y la serie vale un 50% más. Los principales suben con lo que la cámara cuenta: si una serie queda corta, repetís ese número la próxima.</p>
   `;
+  document.querySelectorAll('[data-coach]').forEach((b) => b.addEventListener('click', () => openCoach()));
   document.querySelectorAll('[data-session-end]').forEach((b) => b.addEventListener('click', () => showSessionSummary()));
   document.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => { unlock(); openRepCam(plan.find((e) => e.id === b.dataset.cam), plan); }));
   document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => { unlock(); completeSet(plan, b.dataset.set, false); }));
@@ -1221,10 +1293,9 @@ function completeSet(plan, id, verified, count) {
       addToSession({ fuerza: bonus.real.fuerza, cristales: 15, chatarra: 40 });
       st.base.res.cristales += 15;
       st.base.res.chatarra += 40;
-      Base.boost(st.base, 1);
       toast('💪 ¡Misión de fuerza completa! +15 💎 +40 🔩', 3000);
       if (st.base.raid?.state === 'active') {
-        Base.tick(st.base);
+        econTick();
         const loot = Base.damageRaid(st.base, Math.ceil(st.base.raid.maxHp * 0.35));
         setTimeout(() => toast(loot ? '🛡️ ¡Tus refuerzos terminaron con la oleada!' : '🛡️ Tus refuerzos le sacaron un 35% de vida a la oleada', 3500), 3100);
       }
@@ -1297,6 +1368,11 @@ async function openRepCam(ex, plan) {
     state.holding = repCounter.holding;
     if (!state.visible) state.seenSince = 0;
     else if (!state.seenSince) state.seenSince = performance.now();
+    const ang = repCounter.angle;
+    if (state.phase === 'go' && ang != null && !state.hold) {
+      const low = CAMERA_EXERCISES[state.ex.id].work?.(60);
+      state.curExt = state.curExt == null ? ang : low ? Math.min(state.curExt, ang) : Math.max(state.curExt, ang);
+    }
     if (state.phase === 'go' && ev?.type === 'rep') addRep(state);
   };
 }
@@ -1331,6 +1407,8 @@ function repTick(state) {
     const holding = state.testOnly ? state.fakeHold : state.holding;
     const dt = Math.min(250, now - (state.lastT || now));
     state.lastT = now;
+    state.goMs = (state.goMs || 0) + dt;
+    state.heldTotal = (state.heldTotal || 0) + (holding ? dt : 0);
     if (holding) state.holdMs += dt;
     else if (visible && state.holdMs > 2000 && now - state.lastWarn > 5000) { state.lastWarn = now; say('Volvé a la posición'); }
     const secs = Math.floor(state.holdMs / 1000);
@@ -1358,6 +1436,8 @@ function addRep(state) {
   const now = performance.now();
   const cyc = Coach.cycleSec(state.ex.id) * 1000;
   if (cyc && now - state.lastRepT < cyc * 0.55 && !state.saidSlower) { state.saidSlower = true; say('Más lento'); }
+  (state.repLog ||= []).push({ dur: Math.round(now - state.lastRepT), ext: state.curExt == null ? null : Math.round(state.curExt) });
+  state.curExt = null;
   state.lastRepT = now;
   state.value += 1;
   $('#rep-count').textContent = String(state.value);
@@ -1405,6 +1485,15 @@ function finishRepSet(auto) {
   const { ex, plan } = state;
   const count = repFinalCount(state);
   const ok = count >= ex.target || (count >= ex.target * 0.6 && !auto);
+  if (count > 0) {
+    const cur = state.hold ? Math.floor(state.holdMs / 1000) : state.value;
+    Tech.recordSet(st, {
+      id: ex.id, name: ex.name, unit: ex.unit, target: ex.target, count,
+      sides: state.uni && state.side === 2 ? [state.sideCounts[0], cur] : null,
+      reps: state.repLog || [],
+      holdPct: state.hold && state.goMs > 3000 ? +(state.heldTotal / state.goMs).toFixed(2) : null,
+    });
+  }
   closeRepCam();
   const unit = CAMERA_EXERCISES[ex.id].hold ? 'segundos' : 'repeticiones';
   if (ok) {
@@ -1443,61 +1532,78 @@ function startSetRest(plan, lastId) {
 }
 $('#btn-set-rest-skip').addEventListener('click', () => { clearInterval(setRestTimer); $('#set-rest').classList.add('hidden'); });
 
-// ---------- Base ----------
+// ---------- Ejército ----------
 let baseTimer = null;
+function allyCard(key, sp, a, inSquad, compact) {
+  const art = sp.boss ? artUrl('jefes', sp.name) : null;
+  const role = Army.ROLES[sp.role];
+  return `<div class="ally ${sp.boss ? 'boss' : ''} ${inSquad ? 'in' : ''}" ${sp.hue != null ? `style="--h:${sp.hue}"` : ''}>
+    <div class="ally-pic${art ? ' art' : ''}"${art ? ` style="background-image:url(${art})"` : ''}>${art ? '' : sp.icon}<i>Nv ${a.lvl}</i></div>
+    <div class="ally-info"><b>${esc(sp.name)}</b><small>${role.icon} ${role.name}${sp.boss ? ' · 👑 Jefe' : ''}</small>
+      ${compact ? '' : `<div class="bar thin"><i style="width:${(a.xp / Army.xpNeeded(a.lvl)) * 100}%"></i></div><small class="muted">${a.xp}/${Army.xpNeeded(a.lvl)} para Nv ${a.lvl + 1} · capturado ${a.n} ${a.n === 1 ? 'vez' : 'veces'}</small>`}
+    </div>
+    <div class="ally-btns">
+      <button class="mini" data-squad="${key}">${inSquad ? 'Al cuartel' : 'Al escuadrón'}</button>
+      ${compact ? '' : `<button class="mini" data-train="${key}" ${st.base.res.chatarra < Army.trainCost(a) ? 'disabled' : ''}>Entrenar 🔩${S.fmt(Army.trainCost(a))}</button>`}
+    </div>
+  </div>`;
+}
+
 function renderBase() {
   const b = st.base;
-  const r = Base.rates(b);
-  const boostLeft = b.boostUntil - Date.now();
-  // Mapa de la base: una casilla por edificio, más grande y brillante cuanto más nivel tiene.
-  const scene = Object.entries(Base.BUILDINGS).map(([id, d]) => {
-    const l = b.lv[id] || 0;
-    const art = l && artUrl('base', id);
-    return `<div class="tile ${l ? `on b-${id}` : 'empty'}${art ? ' art' : ''}" title="${d.name}" style="--lv:${Math.min(l, 10)}">${art ? `<img src="${art}" alt="">` : `<span style="font-size:${l ? Math.min(34, 20 + l) : 18}px">${l ? d.icon : '·'}</span>`}${l ? '<em class="fx"></em><em class="fx f2"></em>' : ''}${l ? `<i>${l}</i>` : ''}</div>`;
-  }).join('') + Array.from({ length: Math.min(4, b.lv.drones) }, (_, i) => `<span class="drone" style="left:${10 + i * 22}%;top:${6 + (i % 2) * 30}px;animation-delay:${i * 1.3}s">🛸</span>`).join('');
-
+  const army = Army.ensureArmy(st);
+  econTick();
+  const prod = Army.production(st);
+  const bon = Army.squadBonuses(st);
+  const slots = Army.squadSlots(st);
+  const owned = Army.SPECIES.filter((sp) => army.allies[sp.key]);
+  const RESV = [['cristales', '💎', 'Cristales'], ['chatarra', '🔩', 'Chatarra'], ['piezas', '🧩', 'Piezas'], ['aleacion', '🔷', 'Aleación']];
+  const bonusTxt = [
+    bon.strikers.length ? `⚔️ ${bon.strikers.length} atacan a tu lado` : '',
+    bon.guard ? `🛡️ −${Math.round(bon.guard * 100)} % de daño recibido` : '',
+    bon.loot ? `🧭 +${Math.round(bon.loot * 100)} % de botín` : '',
+    bon.crystals ? `💎 +${Math.round(bon.crystals * 100)} % cristales` : '',
+  ].filter(Boolean).join(' · ');
   $('#tab-base').innerHTML = `
-    <div class="header"><div><div class="logo">BASE</div><div class="hunter-name">Produce sola hasta ${Base.offlineCapHours(b)} h mientras no estás</div></div></div>
-    <div class="res-bar">
-      ${Object.entries(Base.RES).map(([k, v]) => `<div>${v.icon} ${v.name}<b id="res-${k}">${S.fmt(b.res[k])}</b></div>`).join('')}
-    </div>
-    <div class="base-map">${scene}</div>
-    ${raidCard()}
+    <div class="header"><div><div class="logo">EJÉRCITO</div><div class="hunter-name">Cada portal que hacés te deja un aliado · ${owned.length} de ${Army.SPECIES.length} especies</div></div></div>
+    <div class="res-bar">${RESV.map(([k, i, n]) => `<div>${i} ${n}<b id="res-${k}">${S.fmt(b.res[k] || 0)}</b></div>`).join('')}</div>
     <div class="panel">
-      <div class="row small"><span>🔩 ${(r.chatarra * 60).toFixed(1)}/min · ⚡ ${(r.energia * 60).toFixed(1)}/min${r.piezas ? ` · 🧩 hasta ${(r.piezas * 60).toFixed(1)}/min` : ''}</span></div>
-      <div class="small" style="margin-top:6px;color:${boostLeft > 0 ? 'var(--green)' : 'var(--muted)'}">${boostLeft > 0 ? `⚡ Producción x2 por ${S.fmtDuration(boostLeft)} más` : 'Pelear o completar la misión de fuerza activa la producción x2.'}</div>
-      <button class="btn" id="btn-scavenge">🔍 Buscar chatarra a mano</button>
+      <h3>Escuadrón · ${army.squad.length}/${slots}</h3>
+      <div class="small muted" style="margin-bottom:8px">Pelean con vos en los portales y la torre (el ring es mano a mano). Más lugares al subir de rango en el Gremio.</div>
+      ${army.squad.length ? army.squad.map((k) => allyCard(k, Army.speciesOf(k), army.allies[k], true, true)).join('') : '<div class="small">Todavía no tenés aliados. Entrá a un portal: si derrotás al jefe, se une él; si no, uno de sus monstruos.</div>'}
+      ${bonusTxt ? `<div class="small" style="margin-top:8px;color:var(--green)">${bonusTxt}</div>` : ''}
     </div>
-    ${Object.entries(Base.BUILDINGS).map(([id, d]) => {
-      const lock = !Base.unlocked(b, id);
-      const cost = Base.costOf(b, id);
-      const afford = Base.canAfford(b, cost);
-      const costTxt = Object.entries(cost).map(([k, v]) => `${Base.RES[k].icon}${S.fmt(v)}`).join(' ');
-      return `<div class="panel building ${lock ? 'locked' : ''}">
-        <div class="ico">${d.icon}</div>
-        <div class="info"><b>${d.name}</b> <span class="muted small">Nv ${b.lv[id]}</span><small>${lock ? 'Requiere ' + Base.reqText(id) : d.desc}</small></div>
-        <button class="up" data-up="${id}" ${lock || !afford ? 'disabled' : ''}>${b.lv[id] ? 'Mejorar' : 'Construir'}<br>${costTxt}</button>
-      </div>`;
+    <div class="panel">
+      <h3>Cuartel</h3>
+      <div class="small">Los aliados que no pelean trabajan. Por hora: 🔩 ${prod.chatarra.toFixed(0)} · 🧩 ${prod.piezas.toFixed(1)} · 💎 ${prod.cristales.toFixed(1)} · 🔷 ${prod.aleacion.toFixed(1)}</div>
+      <div class="small muted" style="margin-top:4px">Junta hasta ${Army.OFFLINE_CAP_H} h mientras no estás. Volvé a cobrar.</div>
+    </div>
+    <h3 style="margin:16px 4px 8px;font-size:13px;letter-spacing:.12em;color:#9fd8ff">COLECCIÓN</h3>
+    ${Army.SPECIES.map((sp) => {
+      const a = army.allies[sp.key];
+      if (a) return allyCard(sp.key, sp, a, army.squad.includes(sp.key), false);
+      return `<div class="ally locked"><div class="ally-pic">❔</div><div class="ally-info"><b>${sp.boss ? `👑 ${esc(sp.name)}` : '???'}</b><small>${sp.boss ? 'Derrotá a este jefe en un portal para que se una' : 'Monstruo común: aparece en los portales'}</small></div></div>`;
     }).join('')}
-    <p class="small muted">Los 💎 cristales solo se ganan entrenando. Las mejoras grandes los necesitan.</p>
+    <p class="small muted">Los repetidos suben de nivel al aliado (un jefe vale doble). También podés entrenarlos con 🔩 chatarra. La 🧩 y la 🔷 sirven en la forja (Cazador → Equipo), que sube con tu rango del Gremio.</p>
   `;
-  bindRaidCard();
-  $('#btn-scavenge').addEventListener('click', () => { unlock(); const n = Base.scavenge(b); sfx.click(); S.save(); toast(`+${n} 🔩`, 700); refreshRes(); });
-  document.querySelectorAll('[data-up]').forEach((btn) => btn.addEventListener('click', () => {
+  document.querySelectorAll('[data-squad]').forEach((btn) => btn.addEventListener('click', () => {
     unlock();
-    Base.tick(b);
-    if (Base.upgrade(b, btn.dataset.up)) { sfx.coin(); S.save(); renderBase(); } else toast('Te faltan recursos.');
+    econTick();
+    if (!Army.toggleSquad(st, btn.dataset.squad)) return toast(`El escuadrón está lleno (${slots}). Sacá a alguno primero.`);
+    sfx.click(); S.save(); renderBase();
+  }));
+  document.querySelectorAll('[data-train]').forEach((btn) => btn.addEventListener('click', () => {
+    unlock();
+    const r = Army.train(st, btn.dataset.train);
+    if (!r) return toast('Te falta chatarra.');
+    sfx.coin(); if (r.up) toast(`⬆️ ¡${Army.speciesOf(btn.dataset.train).name} subió a nivel ${r.lvl}!`);
+    S.save(); renderBase();
   }));
   clearInterval(baseTimer);
   baseTimer = setInterval(() => {
     if (currentTab !== 'base') return clearInterval(baseTimer);
-    const before = b.raid?.state;
-    Base.tick(b);
-    if (b.raid?.state !== before) return renderBase();
-    refreshRes();
-    updateRaidCountdown();
-    S.save();
-  }, 1000);
+    if (econTick()) { refreshRes(); S.save(); }
+  }, 5000);
 }
 
 function updateRaidCountdown() {
@@ -1508,14 +1614,10 @@ function updateRaidCountdown() {
 }
 
 function refreshRes() {
-  for (const k of Object.keys(Base.RES)) {
+  for (const k of ['cristales', 'chatarra', 'piezas', 'aleacion']) {
     const el = $('#res-' + k);
-    if (el) el.textContent = S.fmt(st.base.res[k]);
+    if (el) el.textContent = S.fmt(st.base.res[k] || 0);
   }
-  document.querySelectorAll('#tab-base [data-up]').forEach((btn) => {
-    const id = btn.dataset.up;
-    btn.disabled = !Base.unlocked(st.base, id) || !Base.canAfford(st.base, Base.costOf(st.base, id));
-  });
 }
 
 // ---------- Liga ----------
@@ -1569,6 +1671,7 @@ function renderSettings() {
       <div class="field"><span>Duración de cada ronda</span><select id="set-roundSec">${opt([45, 60, 90, 120], s.roundSec, ' s')}</select></div>
       <div class="field"><span>Descanso entre rondas</span><select id="set-restSec">${opt([15, 20, 30, 45], s.restSec, ' s')}</select></div>
       <div class="field"><span>Sensibilidad de golpes</span><input type="range" id="set-sens" min="0.5" max="1.5" step="0.1" value="${s.sensitivity}"></div>
+      <div class="field"><span>Calidad gráfica</span><select id="set-graphics">${[['auto', 'Automática'], ['alta', 'Alta'], ['baja', 'Baja (más fluido)']].map(([v, l]) => `<option value="${v}" ${(s.graphics || 'auto') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="field"><span>Voz de avisos</span><input type="checkbox" id="set-voice" ${s.voice ? 'checked' : ''}></div>
       <div class="field"><span>Sonidos</span><input type="checkbox" id="set-sound" ${s.sound ? 'checked' : ''}></div>
       <div class="field"><span>Fantasma del némesis en los portales</span><input type="checkbox" id="set-ghost" ${s.ghost ? 'checked' : ''}></div>
@@ -1609,6 +1712,12 @@ function renderSettings() {
       <p class="small">Si la cámara cuenta golpes de más o de menos, ajustá la sensibilidad. En la computadora, el modo prueba usa J/K para golpear, S para agacharte y G para la guardia.</p>
     </div>
     <div class="panel">
+      <h3>Entrenador de técnica</h3>
+      <p class="small muted">El juego analiza tus números solo, gratis. Si querés que además la IA de Google redacte los consejos, creá una clave gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> y pegala acá. Se guarda solo en este celu (no va en la copia de la partida). Solo se mandan números, nunca video ni fotos; en el plan gratis Google puede usarlos para mejorar sus modelos.</p>
+      <div class="field"><span>Clave de Gemini</span><input type="password" id="set-gemini" placeholder="${Tech.getKey() ? '•••••• guardada' : 'Pegá tu clave'}" autocomplete="off"></div>
+      ${Tech.getKey() ? '<button class="btn ghost" id="btn-gemini-del">Borrar clave</button>' : ''}
+    </div>
+    <div class="panel">
       <h3>Datos</h3>
       <p class="small muted">Tu progreso se guarda en este navegador. Las fotos del físico también, y se borran aparte desde Cazador → Físico.</p>
       <p class="small muted">Guardá una copia para no perder nada si cambiás de celu o se borra el navegador. La copia no incluye las fotos del físico.</p>
@@ -1627,6 +1736,7 @@ function renderSettings() {
   bind('#set-restSec', (el) => { s.restSec = Number(el.value); });
   bind('#set-sens', (el) => { s.sensitivity = Number(el.value); });
   bind('#set-voice', (el) => { s.voice = el.checked; });
+  bind('#set-graphics', (el) => { s.graphics = el.value; applyGfx(); });
   bind('#set-sound', (el) => { s.sound = el.checked; });
   bind('#set-test', (el) => { s.testMode = el.checked; });
   bind('#set-ghost', (el) => { s.ghost = el.checked; });
@@ -1660,6 +1770,8 @@ function renderSettings() {
     ensureMusic();
   });
   syncMusic();
+  $('#set-gemini').addEventListener('change', (e) => { if (e.target.value.trim()) { Tech.setKey(e.target.value); toast('Clave guardada en este celu', 2000); renderSettings(); } });
+  $('#btn-gemini-del')?.addEventListener('click', () => { Tech.setKey(''); toast('Clave borrada'); renderSettings(); });
   $('#btn-backup').addEventListener('click', () => {
     S.save();
     const blob = new Blob([JSON.stringify({ juego: 'portales', version: 1, fecha: new Date().toISOString(), partida: st }, null, 1)], { type: 'application/json' });
@@ -1770,7 +1882,7 @@ setInterval(() => {
   if (checkNewDay()) return;
   if (currentTab === 'inicio' && !fight) {
     const before = st.base.raid?.state;
-    Base.tick(st.base);
+    econTick();
     if (st.base.raid?.state !== before) { S.save(); return render(); }
     updateRaidCountdown();
     document.querySelectorAll('[data-ring-cd]').forEach((el) => { el.textContent = S.fmtDuration(S.msToMidnight()); });

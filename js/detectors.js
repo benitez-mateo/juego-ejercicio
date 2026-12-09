@@ -30,28 +30,43 @@ export class PunchDetector {
 
   setSensitivity(s) {
     // s: 0.5 (estricto) a 1.5 (sensible)
-    this.highExt = 0.86 - 0.1 * (s - 1);
-    this.lowExt = 0.66 - 0.06 * (s - 1);
-    this.speedT = 2.4 - 0.8 * (s - 1); // m/s de la muñeca
+    this.highExt = 0.8 - 0.1 * (s - 1);
+    this.lowExt = 0.64 - 0.06 * (s - 1);
+    this.speedT = 2.0 - 0.7 * (s - 1); // m/s de la muñeca
+    this.speed2dT = 3.2 - 1.0 * (s - 1); // anchos de hombros por segundo, en la imagen
   }
 
   // world: puntos 3D en metros; img: puntos normalizados (para la visibilidad). t en ms.
   update(world, img, t) {
     const { sh, el, wr } = this.ids;
-    if (!world || !visible(img?.[wr], 0.35) || !visible(img?.[sh], 0.35)) { this.prev = null; return null; }
+    // Un puño rápido sale borroso y MediaPipe le baja la "visibilidad": se acepta aunque sea baja,
+    // y si se pierde un cuadro suelto no se olvida el anterior.
+    if (!world || !visible(img?.[wr], 0.15) || !visible(img?.[sh], 0.3)) {
+      if (this.prev && t - this.prev.t > 250) this.prev = null;
+      return null;
+    }
     const S = world[sh], E = world[el], W = world[wr];
+    // Lo mismo en la imagen (2D), medido en anchos de hombros: sirve cuando el golpe va directo a la cámara
+    // y la profundidad 3D que estima el modelo es poco confiable.
+    const ls = img[LM.L_SH], rs = img[LM.R_SH];
+    const sw = Math.max(0.04, dist2(ls, rs));
+    const W2 = img[wr], S2 = img[sh];
+    const ext2 = dist2(W2, S2) / sw;
     const seg = dist3(S, E) + dist3(E, W);
     if (seg > 0.3 && seg < 0.9) this.armLen = this.armLen * 0.97 + Math.max(seg, this.armLen * 0.9) * 0.03;
     const ext = dist3(S, W) / this.armLen;
 
-    let speed = 0, dExt = 0;
+    let speed = 0, dExt = 0, speed2d = 0, dExt2 = 0;
     if (this.prev) {
       const dt = Math.max(1, t - this.prev.t) / 1000;
       speed = dist3(W, this.prev.W) / dt;
       dExt = (ext - this.prev.ext) / dt;
+      speed2d = dist2(W2, this.prev.W2) / sw / dt;
+      dExt2 = (ext2 - this.prev.ext2) / dt;
     }
     this.speed = this.speed * 0.4 + speed * 0.6;
-    this.prev = { t, W: { ...W }, ext };
+    this.speed2d = speed2d;
+    this.prev = { t, W: { ...W }, ext, W2: { x: W2.x, y: W2.y }, ext2 };
     this.ext = ext;
 
     if (!this.armed) {
@@ -63,8 +78,10 @@ export class PunchDetector {
     }
 
     const straight = ext > this.highExt && dExt > 0;
-    const fast = this.speed > this.speedT && dExt > 0.6 && ext > 0.5;
-    if ((straight || fast) && t - this.lastFire > 180) {
+    const fast = this.speed > this.speedT && dExt > 0.4 && ext > 0.45;
+    // En la imagen: la muñeca sale disparada lejos del hombro (gancho, cross o directo en diagonal).
+    const fast2d = speed2d > this.speed2dT && dExt2 > 1.0 && ext2 > 0.5;
+    if ((straight || fast || fast2d) && t - this.lastFire > 180) {
       this.armed = false;
       this.lastFire = t;
       this.peakSinceFire = ext;
@@ -75,38 +92,58 @@ export class PunchDetector {
 }
 
 // Detecta cuando te agachás (para esquivar) usando la altura de los hombros en la imagen.
+// Mira la nariz y los hombros: si al bajar los hombros salen de cuadro, alcanza con la nariz.
+// La distancia se mide en anchos de hombros tomados de pie (al agacharte cerca del celu los hombros
+// se ven más anchos y eso escondía la bajada).
 export class DuckDetector {
   constructor() {
-    this.baseY = null;
+    this.base = null; // { nose, sh, w }
     this.down = false;
     this.lastChange = 0;
     this.depth = 0;
+    this.downT = 0.4; // anchos de hombros para contar que te agachaste
+    this.upT = 0.22;
   }
 
   calibrate(img) {
-    const m = this.mid(img);
-    if (m) this.baseY = m.y;
+    const m = this.measure(img);
+    if (m && m.sh !== null) this.base = { nose: m.nose, sh: m.sh, w: m.w };
   }
 
-  mid(img) {
-    const a = img?.[LM.L_SH], b = img?.[LM.R_SH];
-    if (!visible(a, 0.4) || !visible(b, 0.4)) return null;
-    return { y: (a.y + b.y) / 2, w: Math.max(0.05, dist2(a, b)) };
+  measure(img) {
+    const a = img?.[LM.L_SH], b = img?.[LM.R_SH], n = img?.[LM.NOSE];
+    const shOk = visible(a, 0.4) && visible(b, 0.4);
+    const nOk = visible(n, 0.4);
+    if (!shOk && !nOk) return null;
+    return { sh: shOk ? (a.y + b.y) / 2 : null, nose: nOk ? n.y : null, w: shOk ? Math.max(0.05, dist2(a, b)) : null };
   }
 
   update(img, t) {
-    const m = this.mid(img);
+    const m = this.measure(img);
     if (!m) return null;
-    if (this.baseY === null) this.baseY = m.y;
-    const drop = (m.y - this.baseY) / m.w; // cuántos "anchos de hombros" bajaste
+    if (!this.base) {
+      if (m.sh === null) return null;
+      this.base = { nose: m.nose, sh: m.sh, w: m.w };
+    }
+    const B = this.base;
+    if (B.nose === null && m.nose !== null && !this.down) B.nose = m.nose;
+    const drops = [];
+    if (m.sh !== null) drops.push((m.sh - B.sh) / B.w);
+    if (m.nose !== null && B.nose !== null) drops.push((m.nose - B.nose) / B.w);
+    if (!drops.length) return null;
+    const drop = Math.max(...drops);
     this.depth = drop;
     // La base se actualiza despacio cuando estás parado, por si te movés de lugar.
-    if (!this.down && drop < 0.25) this.baseY = this.baseY * 0.98 + m.y * 0.02;
-    if (!this.down && drop > 0.55 && t - this.lastChange > 250) {
+    if (!this.down && drop < this.upT && m.sh !== null) {
+      B.sh = B.sh * 0.97 + m.sh * 0.03;
+      if (m.nose !== null) B.nose = (B.nose ?? m.nose) * 0.97 + m.nose * 0.03;
+      B.w = B.w * 0.97 + m.w * 0.03;
+    }
+    if (!this.down && drop > this.downT && t - this.lastChange > 200) {
       this.down = true; this.lastChange = t;
       return { type: 'duck', t };
     }
-    if (this.down && drop < 0.3 && t - this.lastChange > 250) {
+    if (this.down && drop < this.upT && t - this.lastChange > 200) {
       this.down = false; this.lastChange = t;
       return { type: 'rise', t };
     }

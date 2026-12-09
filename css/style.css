@@ -360,7 +360,6 @@ body::after {
   background: linear-gradient(180deg, rgba(30, 40, 90, .55), rgba(14, 14, 36, .82));
   border-color: rgba(95, 190, 255, .35);
   border-radius: 6px;
-  backdrop-filter: blur(6px);
   overflow: hidden;
 }
 .panel::before {
@@ -468,6 +467,12 @@ body::after {
 @keyframes combo { from { transform: scale(1.25); } }
 .cam-wrap { border-radius: 6px; }
 .result-title { font-size: 40px; letter-spacing: .06em; text-shadow: 0 0 24px currentColor; }
+
+/* Rendimiento: en la pelea no se dibuja nada de lo que queda tapado */
+#app:has(#fight:not(.hidden)) #tabs, #app:has(#fight:not(.hidden)) #nav { visibility: hidden; }
+/* Calidad baja: sin animaciones decorativas ni desenfoques */
+body.lite *, body.lite *::before, body.lite *::after { animation-iteration-count: 1 !important; backdrop-filter: none !important; }
+body.lite .rank-badge, body.lite .logo, body.lite .base-scene .bld, body.lite .base-map .tile { filter: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -736,3 +741,25 @@ body:has(#fight:not(.hidden))::before, body:has(#fight:not(.hidden))::after { an
 .record.muted { color: var(--muted); }
 .ex-tag { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
 .ex-tag.main { color: var(--gold, #ffd23f); }
+
+/* Ejército */
+.ally { display: grid; grid-template-columns: 56px 1fr auto; gap: 10px; align-items: center; padding: 8px; margin-bottom: 8px; border: 1px solid rgba(120,180,255,.22); border-radius: 8px; background: rgba(10,16,34,.6); }
+.ally.in { border-color: var(--glow, #4fc3ff); box-shadow: 0 0 12px rgba(79,195,255,.25); }
+.ally.boss { border-color: rgba(255,210,63,.55); }
+.ally.locked { opacity: .5; grid-template-columns: 56px 1fr; }
+.ally-pic { position: relative; width: 56px; height: 56px; border-radius: 8px; display: grid; place-items: center; font-size: 30px; background: radial-gradient(circle, hsla(var(--h, 260), 80%, 45%, .45), rgba(0,0,0,.4)); background-size: cover; background-position: center; }
+.ally-pic i { position: absolute; bottom: -4px; right: -4px; font-style: normal; font-size: 10px; font-weight: 800; background: #0b1230; border: 1px solid rgba(255,255,255,.25); border-radius: 6px; padding: 1px 4px; }
+.ally-info b { display: block; font-size: 14px; }
+.ally-info small { display: block; font-size: 11px; }
+.ally-btns { display: grid; gap: 5px; }
+.ally-btns .mini { font-size: 11px; padding: 6px 8px; }
+.bar.thin { height: 5px; margin: 4px 0 2px; }
+
+/* Entrenador de técnica */
+.coach-list { margin: 6px 0 12px; padding-left: 18px; font-size: 14px; line-height: 1.45; }
+.coach-list li { margin-bottom: 6px; }
+.coach-list li::marker { color: #ffb86b; }
+.coach-list.good li::marker { color: #5fd38a; }
+.coach-ai-text { font-size: 14px; line-height: 1.5; padding: 10px 12px; border: 1px solid rgba(190,160,255,.4); border-radius: 8px; background: rgba(40,20,80,.35); margin-bottom: 12px; }
+.coach-actions { display: grid; gap: 8px; }
+.coach-text { width: 100%; min-height: 160px; font-size: 12px; background: #0b1230; color: #dfe9ff; border: 1px solid rgba(255,255,255,.2); border-radius: 6px; }

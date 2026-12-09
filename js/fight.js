@@ -9,6 +9,29 @@ const ATTACKS = {
 };
 
 // Números grandes: 1.234 → "1,2 mil"
+// ---------- Calidad gráfica ----------
+// 2 alta, 1 media, 0 baja. En "auto" arranca con lo que funcionó la última vez y baja sola si el celu no da abasto.
+const GFX_KEY = 'portales-gfx-auto';
+export function gfxLevel(setting) {
+  if (setting === 'alta') return 2;
+  if (setting === 'baja') return 0;
+  const saved = Number(localStorage.getItem(GFX_KEY));
+  if (localStorage.getItem(GFX_KEY) !== null && saved >= 0 && saved <= 2) return saved;
+  return matchMedia('(pointer: coarse)').matches ? 1 : 2; // celulares arrancan en media
+}
+
+// Los brillos con sombra (shadowBlur) son lo más caro del canvas: en calidad media o baja se apagan.
+function limitGlow(ctx, fight) {
+  const proto = Object.getPrototypeOf(ctx);
+  const desc = Object.getOwnPropertyDescriptor(proto, 'shadowBlur') || Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'shadowBlur');
+  if (!desc?.set) return;
+  Object.defineProperty(ctx, 'shadowBlur', {
+    configurable: true,
+    get() { return desc.get.call(ctx); },
+    set(v) { desc.set.call(ctx, fight.gfx >= 2 ? v : 0); },
+  });
+}
+
 function fmtDmg(n) {
   if (n < 10000) return String(n);
   if (n < 1e6) return (n / 1000).toFixed(1).replace('.', ',') + ' mil';
@@ -22,7 +45,12 @@ export class Fight {
     Object.assign(this, opts);
     this.pausedMs = 0; // tiempo total en pausa: el reloj de la pelea se frena mientras dure
     this.pausedAt = null;
-    this.ctx = this.canvas.getContext('2d');
+    this.ctx = this.canvas.getContext('2d', { alpha: false });
+    this.gfxAuto = !['alta', 'baja'].includes(this.settings.graphics);
+    this.gfx = gfxLevel(this.settings.graphics);
+    this.frameMs = 16;
+    this.slowFrames = 0;
+    limitGlow(this.ctx, this);
     this.taken ??= 1;
     this.kills = 0;
     this.lootKills = 0;
@@ -244,6 +272,27 @@ export class Fight {
   }
 
   // ---------- Fases ----------
+  // Aliados del ejército: cada guerrero del escuadrón ataca cada tanto.
+  updateAllies(now) {
+    if (!this.allies?.length || this.ended || this.bossHp <= 0) return;
+    this.allies.forEach((a, i) => {
+      a.next ??= now + a.every * (0.5 + 0.2 * i);
+      if (now < a.next) return;
+      a.next = now + a.every * (0.85 + Math.random() * 0.3);
+      const dmg = Math.round(this.combat.atk * a.mult);
+      this.bossHp = Math.max(0, this.bossHp - dmg);
+      this.stats.damage += dmg;
+      this.stats.allyDamage = (this.stats.allyDamage || 0) + dmg;
+      this.bossFlash = 0.6;
+      const W = this.canvas.width, H = this.canvas.height;
+      const x = W * (0.25 + 0.5 * Math.random()), y = H * 0.46;
+      this.burstParticles(x, y, 14, '#c9a6ff');
+      this.floaters.push({ x, y: y - 20, text: `${a.icon} ${fmtDmg(dmg)}`, t: now, color: '#d9c8ff' });
+      sfx.hit(false);
+      if (this.bossHp <= 0) this.onEnemyDown();
+    });
+  }
+
   startPhase(p, dur) {
     this.phase = p;
     this.phaseEnd = this.clock() + dur;
@@ -282,6 +331,7 @@ export class Fight {
       if (n !== this._cd && n <= 3 && n > 0) { this._cd = n; sfx.click(); say(String(n)); }
       if (left <= 0) this.startPhase('round', this.settings.roundSec * 1000);
     } else if (this.phase === 'round') {
+      this.updateAllies(now);
       this.stats.activeSec += (now - this.lastFrameT) / 1000;
       // Ráfaga
       if (!this.burstDone && !this.attack && now >= this.burstAt) {
@@ -521,6 +571,7 @@ export class Fight {
   frame() {
     if (this.stopped) return;
     const now = this.clock();
+    this.watchPerf(now);
     this.resize();
     if (!this.ended && !this.paused) this.update(now);
     this.draw(now);
@@ -530,14 +581,30 @@ export class Fight {
     this.raf = requestAnimationFrame((t) => this.frame(t));
   }
 
+  // Si los cuadros tardan mucho seguido, baja la calidad un escalón (y lo recuerda para la próxima pelea).
+  watchPerf(now) {
+    const dt = now - (this.lastFrameT || now);
+    if (dt <= 0 || dt > 500 || this.paused) return; // pestaña en segundo plano, pausa, etc.
+    this.frameMs = this.frameMs * 0.95 + dt * 0.05;
+    if (!this.gfxAuto || this.gfx <= 0 || now - this.t0 < 2500) return;
+    this.slowFrames = this.frameMs > 24 ? this.slowFrames + 1 : 0;
+    if (this.slowFrames > 60) {
+      this.gfx -= 1;
+      this.slowFrames = 0;
+      this.frameMs = 16;
+      try { localStorage.setItem(GFX_KEY, String(this.gfx)); } catch {}
+    }
+  }
+
   resize() {
     const c = this.canvas;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.min([0.75, 1.25, 2][this.gfx] ?? 2, window.devicePixelRatio || 1);
     const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   }
 
   burstParticles(x, y, n, color) {
+    if (this.gfx === 0) n = Math.ceil(n / 3); else if (this.gfx === 1) n = Math.ceil(n * 0.6);
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, v = 2 + Math.random() * 9;
       this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, color, r: 1 + Math.random() * 3 });
@@ -560,7 +627,7 @@ export class Fight {
     ctx.translate(-W / 2, -H * 0.45);
 
     this.drawBackground(now, W, H);
-    this.drawGodRays(now, W, H);
+    if (this.gfx >= 1) this.drawGodRays(now, W, H);
 
     // El enemigo nuevo se materializa desde el portal.
     const sp = this._spawnT ? Math.max(0, Math.min(1, (now - this._spawnT) / 500)) : 1;
@@ -637,7 +704,7 @@ export class Fight {
     }
     ctx.globalAlpha = 1;
 
-    this.drawFog(now, W, H);
+    if (this.gfx >= 1) this.drawFog(now, W, H);
     this.drawVignette(W, H);
     if (this.hp > 0 && this.hp < 35 && !this.ended) { // latido rojo con poca vida
       const beat = Math.max(0, Math.sin(now / 160)) ** 8;
@@ -827,15 +894,28 @@ export class Fight {
       const x = ((now / (9000 + i * 4000)) % 1) * W * 2 - W * 0.5 + i * W * 0.4;
       const y = H * (0.8 + i * 0.06);
       const r = W * (0.55 + i * 0.15);
+      ctx.globalAlpha = (0.1 - i * 0.02) * 10;
       for (const xx of [x - W * 1.5, x, x + W * 1.5]) {
-        const g = ctx.createRadialGradient(xx, y, 0, xx, y, r);
-        g.addColorStop(0, `hsla(${hue}, 40%, 60%, ${0.1 - i * 0.02})`);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(xx - r, y - r, r * 2, r * 2);
+        if (xx + r < 0 || xx - r > W) continue;
+        ctx.drawImage(this.fogSprite(hue), xx - r, y - r, r * 2, r * 2);
       }
     }
     ctx.restore();
+  }
+
+  // Mancha de niebla dibujada una sola vez (antes eran 9 degradados por cuadro).
+  fogSprite(hue) {
+    if (this._fog?.hue === hue) return this._fog.c;
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, `hsla(${hue}, 40%, 60%, 0.1)`);
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 128, 128);
+    this._fog = { hue, c };
+    return c;
   }
 
   // Franjas negras de cine en los momentos grandes.
@@ -855,24 +935,34 @@ export class Fight {
   drawBackground(now, W, H) {
     const { ctx } = this;
     const hue = this.portal.boss.hue;
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, `hsl(${hue}, 50%, 5%)`);
-    g.addColorStop(0.55, `hsl(${hue}, 55%, 13%)`);
-    g.addColorStop(1, `hsl(${hue}, 45%, 3%)`);
-    ctx.fillStyle = g;
-    ctx.fillRect(-20, -20, W + 40, H + 40);
-
     const bg = artImage('fondos', this.portal.tier?.id || 'normal');
-    if (bg) {
-      const sc = Math.max(W / bg.width, H / bg.height);
-      ctx.globalAlpha = 0.85;
-      ctx.drawImage(bg, (W - bg.width * sc) / 2, (H - bg.height * sc) / 2, bg.width * sc, bg.height * sc);
-      ctx.globalAlpha = 1;
-    } else {
+    // El cielo y la imagen de fondo no cambian: se dibujan una vez en un canvas aparte y se copian.
+    const key = `${W}x${H}:${hue}:${bg ? 1 : 0}`;
+    if (this._bg?.key !== key) {
+      const c = document.createElement('canvas');
+      c.width = W + 40; c.height = H + 40;
+      const b = c.getContext('2d', { alpha: false });
+      b.translate(20, 20);
+      const g = b.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, `hsl(${hue}, 50%, 5%)`);
+      g.addColorStop(0.55, `hsl(${hue}, 55%, 13%)`);
+      g.addColorStop(1, `hsl(${hue}, 45%, 3%)`);
+      b.fillStyle = g;
+      b.fillRect(-20, -20, W + 40, H + 40);
+      if (bg) {
+        const sc = Math.max(W / bg.width, H / bg.height);
+        b.globalAlpha = 0.85;
+        b.drawImage(bg, (W - bg.width * sc) / 2, (H - bg.height * sc) / 2, bg.width * sc, bg.height * sc);
+      }
+      this._bg = { key, c };
+    }
+    ctx.drawImage(this._bg.c, -20, -20);
+    if (!bg) {
       this.drawVortex(now, W, H, hue);
     }
 
     if (!bg) this.drawFloor(now, W, H, hue);
+    if (this.gfx === 0) return;
 
     // Partículas flotando
     for (const p of this.bgSeed) {
@@ -935,10 +1025,13 @@ export class Fight {
 
   drawVignette(W, H) {
     const { ctx } = this;
-    const v = ctx.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.35, W / 2, H * 0.45, Math.max(W, H) * 0.75);
-    v.addColorStop(0, 'rgba(0,0,0,0)');
-    v.addColorStop(1, 'rgba(0,0,0,0.7)');
-    ctx.fillStyle = v;
+    if (this._vig?.W !== W || this._vig?.H !== H) {
+      const v = ctx.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.35, W / 2, H * 0.45, Math.max(W, H) * 0.75);
+      v.addColorStop(0, 'rgba(0,0,0,0)');
+      v.addColorStop(1, 'rgba(0,0,0,0.7)');
+      this._vig = { W, H, v };
+    }
+    ctx.fillStyle = this._vig.v;
     ctx.fillRect(-20, -20, W + 40, H + 40);
   }
 
