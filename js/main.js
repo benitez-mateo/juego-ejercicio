@@ -624,6 +624,8 @@ function openSetup(index) {
 
 function showSetup(portal) {
   pendingPortal = portal;
+  nextFightStyle = pickFightStyle();
+  music.prepare(nextFightStyle);
   $('#setup').classList.remove('hidden');
   $('#setup-title').textContent = pendingPortal.boss.name;
   const lvlTxt = pendingPortal.level ? `Nivel ${pendingPortal.level} · ` : '';
@@ -715,7 +717,12 @@ function ensureMusic() {
   if (!fight && Cine.isPlaying()) return music.stop();
   if (!fight && !st.settings.menuMusic && !musicPreview) return music.stop();
   music.start();
+  // Con el primer toque, grabar de a poco los temas que faltan (solo fuera de la pelea).
+  if (!warmScheduled) { warmScheduled = true; setTimeout(() => music.warmUp(), 6000); }
 }
+let warmScheduled = false;
+let nextFightStyle = null;
+music.setBusyCheck(() => !!fight || entering);
 document.addEventListener('pointerdown', () => { unlock(); ensureMusic(); }, true);
 document.addEventListener('keydown', () => { unlock(); ensureMusic(); }, true);
 
@@ -793,12 +800,12 @@ function beginFight(testMode) {
     skCtx = c.getContext('2d');
   }
 
-  music.setStyle(pickFightStyle());
+  music.setStyle(nextFightStyle || pickFightStyle());
   music.setMood('build');
   if (st.settings.music) {
     music.start();
     const cs = music.currentStyle();
-    toast(`🎵 ${cs.name} · ${cs.bpm} BPM`, 1800);
+    toast(`🎵 ${cs.name}`, 1800);
   }
   musicPreview = false;
   const FightClass = portal.kind === 'ring' ? BoxingFight : Fight;
@@ -1456,7 +1463,7 @@ function renderSettings() {
     </div>
     <div class="panel">
       <h3>Música</h3>
-      <p class="small muted">Generada en vivo por el juego, sin derechos de autor. Se pone más intensa en la ráfaga y en la ronda final, y baja en los descansos.</p>
+      <p class="small muted">Phonk oscuro y épico compuesto por el juego, sin derechos de autor. Explota cuando empieza la ronda, suma la melodía en la ráfaga y la ronda final, y en los descansos suena lenta (slowed).</p>
       <div class="field"><span>Música</span><input type="checkbox" id="set-music" ${s.music ? 'checked' : ''}></div>
       <div class="field"><span>Volumen</span><input type="range" id="set-musicVol" min="0" max="1" step="0.05" value="${s.musicVol}"></div>
       <div class="field"><span>Estilo</span><select id="set-musicStyle">
@@ -1517,7 +1524,7 @@ function renderSettings() {
     music.configure({ enabled: s.music, volume: s.musicVol });
     if (s.musicStyle !== 'auto') music.setStyle(s.musicStyle);
     const cs = music.currentStyle();
-    $('#music-desc').textContent = `${s.musicStyle === 'auto' ? 'Cambia en cada pelea. Ahora: ' : ''}${cs.name}: ${cs.desc} (${cs.bpm} BPM).`;
+    $('#music-desc').textContent = `${s.musicStyle === 'auto' ? 'Cambia en cada pelea. Ahora: ' : ''}${cs.name}: ${cs.desc}.`;
     ensureMusic();
   };
   bind('#set-music', (el) => { s.music = el.checked; });
