@@ -9,6 +9,7 @@ Juego de navegador para entrenar en casa sin hacer ruido. Apoyás el celu a unos
 - **Misión diaria**, **racha** (podés descansar un día) y **liga semanal** contra cazadores rivales.
 - **Misión de fuerza** con ejercicios silenciosos (colchoneta y silla).
 - **Base** que se automatiza y produce recursos mientras no jugás.
+- **Música generada en vivo** (Phonk, Funk brasileño y Electrónica), sin archivos ni derechos de autor. Se intensifica en la ráfaga y la ronda final, baja en los descansos y cuando habla la voz.
 - **🥊 Ring de sombras**: un combate de boxeo por día contra una escalera de rivales inventados, hasta el campeón. Tus golpes pegan poco contra su guardia: esperá a que se abra o esquivá y contraatacá. Para esquivar movés la cabeza al costado (jab), te agachás (gancho) o te cubrís (uppercut). Si no hay nocaut, deciden los jueces.
 - **Oleadas**: cada uno o dos días atacan tu base. La defendés peleando (no gasta energía) o con la misión de fuerza; si no, te saquean. Torretas y muralla te preparan.
 

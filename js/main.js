@@ -7,6 +7,7 @@ import { Fight } from './fight.js';
 import { BoxingFight, rivalFor, rivalName } from './boxing.js';
 import { bossHp } from './content.js';
 import { sfx, unlock, configure as configureAudio, vibrate } from './audio.js';
+import * as music from './music.js';
 import { framingHint, isGuard } from './detectors.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -18,6 +19,7 @@ st.ring ||= { level: 0, day: '', wins: 0, losses: 0 };
 Base.tick(st.base);
 S.save();
 configureAudio({ sound: st.settings.sound, voice: st.settings.voice });
+music.configure({ enabled: st.settings.music, volume: st.settings.musicVol, style: st.settings.musicStyle === 'auto' ? undefined : st.settings.musicStyle });
 
 let currentTab = 'inicio';
 let tracker = null; // se carga cuando hace falta (pose.js trae MediaPipe)
@@ -146,6 +148,7 @@ document.querySelectorAll('#nav button').forEach((b) => b.addEventListener('clic
 }));
 
 function showTab(name) {
+  if (musicPreview && name !== 'ajustes') { musicPreview = false; music.setMood('menu'); ensureMusic(); }
   currentTab = name;
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + name));
@@ -335,6 +338,35 @@ function stopCamera() {
   if (tracker) { tracker.stop(); tracker.onFrame = () => {}; }
 }
 
+// ---------- Música ----------
+// El navegador solo deja sonar audio después de un toque, así que arranca con el primero.
+function ensureMusic() {
+  if (!st.settings.music) return music.stop();
+  if (!fight && !st.settings.menuMusic && !musicPreview) return music.stop();
+  music.start();
+}
+document.addEventListener('pointerdown', () => { unlock(); ensureMusic(); }, true);
+document.addEventListener('keydown', () => { unlock(); ensureMusic(); }, true);
+
+// En "Automático" cada pelea suena con un estilo distinto al anterior.
+function pickFightStyle() {
+  const pref = st.settings.musicStyle;
+  if (pref !== 'auto' && music.STYLES[pref]) return pref;
+  const others = music.STYLE_IDS.filter((id) => id !== music.currentStyle().id);
+  return others[Math.floor(Math.random() * others.length)];
+}
+
+function fightMood(f, now) {
+  if (f.ended) return 'outro';
+  if (f.phase === 'countdown') return 'build';
+  if (f.phase === 'rest') return 'rest';
+  if (f.burst && now < f.burst.end) return 'burst';
+  if (f.bossHp / f.bossMax < 0.3 || f.hp <= 30 || f.round === f.settings.rounds) return 'final';
+  return 'fight';
+}
+
+let musicPreview = false;
+
 // ---------- Pelea ----------
 let wakeLock = null;
 async function keepAwake(on) {
@@ -371,6 +403,14 @@ function startFight(testMode) {
     skCtx = c.getContext('2d');
   }
 
+  music.setStyle(pickFightStyle());
+  music.setMood('build');
+  if (st.settings.music) {
+    music.start();
+    const cs = music.currentStyle();
+    toast(`🎵 ${cs.name} · ${cs.bpm} BPM`, 1800);
+  }
+  musicPreview = false;
   const FightClass = portal.kind === 'ring' ? BoxingFight : Fight;
   fight = new FightClass({
     portal,
@@ -399,6 +439,7 @@ function fightSettings(portal) {
 }
 
 function updateHud(f, now) {
+  music.setMood(fightMood(f, now));
   $('#hud-boss-bar').style.width = `${(f.bossHp / f.bossMax) * 100}%`;
   $('#hud-boss-hp').textContent = `${S.fmt(f.bossHp)} / ${S.fmt(f.bossMax)}`;
   $('#hud-hp').style.width = `${f.hp}%`;
@@ -452,6 +493,8 @@ function endFight(sum) {
   const f = fight;
   fight = null;
   keepAwake(false);
+  music.setMood('menu');
+  ensureMusic();
   $('#fight').classList.add('hidden');
   // Devolver el video a la pantalla de preparación y apagar la cámara
   $('.cam-wrap.big').prepend($('#video'));
@@ -780,6 +823,19 @@ function renderSettings() {
       <div class="field"><span>Mostrar botones de prueba</span><input type="checkbox" id="set-test" ${s.testMode ? 'checked' : ''}></div>
     </div>
     <div class="panel">
+      <h3>Música</h3>
+      <p class="small muted">Generada en vivo por el juego, sin derechos de autor. Se pone más intensa en la ráfaga y en la ronda final, y baja en los descansos.</p>
+      <div class="field"><span>Música</span><input type="checkbox" id="set-music" ${s.music ? 'checked' : ''}></div>
+      <div class="field"><span>Volumen</span><input type="range" id="set-musicVol" min="0" max="1" step="0.05" value="${s.musicVol}"></div>
+      <div class="field"><span>Estilo</span><select id="set-musicStyle">
+        <option value="auto" ${s.musicStyle === 'auto' ? 'selected' : ''}>Automático</option>
+        ${music.STYLE_IDS.map((id) => `<option value="${id}" ${s.musicStyle === id ? 'selected' : ''}>${music.STYLES[id].name}</option>`).join('')}
+      </select></div>
+      <p class="small muted" id="music-desc"></p>
+      <div class="field"><span>Música en los menús</span><input type="checkbox" id="set-menuMusic" ${s.menuMusic ? 'checked' : ''}></div>
+      <button class="btn" id="btn-music-test">${musicPreview ? '⏹ Parar prueba' : '▶ Escuchar cómo suena en la pelea'}</button>
+    </div>
+    <div class="panel">
       <h3>Cómo jugar</h3>
       <p class="small">Apoyá el celu a unos 2 metros, a la altura del pecho, y hacé sombra de boxeo. Cada golpe que detecta la cámara le pega al jefe.</p>
       <p class="small">Cuando escuches <b>"Agachate"</b>, hacé una sentadilla. Cuando escuches <b>"Guardia"</b>, subí las dos manos a la cara. Si esquivás o bloqueás, tu daño sube por 3 segundos.</p>
@@ -802,6 +858,33 @@ function renderSettings() {
   bind('#set-voice', (el) => { s.voice = el.checked; });
   bind('#set-sound', (el) => { s.sound = el.checked; });
   bind('#set-test', (el) => { s.testMode = el.checked; });
+  const syncMusic = () => {
+    music.configure({ enabled: s.music, volume: s.musicVol });
+    if (s.musicStyle !== 'auto') music.setStyle(s.musicStyle);
+    const cs = music.currentStyle();
+    $('#music-desc').textContent = `${s.musicStyle === 'auto' ? 'Cambia en cada pelea. Ahora: ' : ''}${cs.name}: ${cs.desc} (${cs.bpm} BPM).`;
+    ensureMusic();
+  };
+  bind('#set-music', (el) => { s.music = el.checked; });
+  bind('#set-musicVol', (el) => { s.musicVol = Number(el.value); });
+  bind('#set-musicStyle', (el) => { s.musicStyle = el.value; });
+  bind('#set-menuMusic', (el) => { s.menuMusic = el.checked; });
+  ['#set-music', '#set-musicVol', '#set-musicStyle', '#set-menuMusic'].forEach((id) => $(id).addEventListener('change', syncMusic));
+  $('#set-musicVol').addEventListener('input', (e) => music.configure({ volume: Number(e.target.value) }));
+  $('#btn-music-test').addEventListener('click', (e) => {
+    unlock();
+    musicPreview = !musicPreview;
+    if (musicPreview) {
+      if (!s.music) { s.music = true; $('#set-music').checked = true; S.save(); music.configure({ enabled: true }); }
+      music.setMood('fight');
+      music.start();
+    } else {
+      music.setMood('menu');
+    }
+    e.target.textContent = musicPreview ? '⏹ Parar prueba' : '▶ Escuchar cómo suena en la pelea';
+    ensureMusic();
+  });
+  syncMusic();
   $('#btn-reset').addEventListener('click', () => {
     if (!confirm('¿Seguro? Se borra todo tu progreso.')) return;
     st = S.reset();
@@ -830,4 +913,7 @@ setInterval(() => {
     }
   }
 }, 1000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !fight) render(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) music.stop(); else ensureMusic();
+  if (!document.hidden && !fight) render();
+});

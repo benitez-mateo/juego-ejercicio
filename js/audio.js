@@ -1,4 +1,5 @@
 // Sonidos sintetizados (sin archivos) y voz para avisos.
+import * as music from './music.js';
 let ctx = null;
 const opts = { sound: true, voice: true };
 
@@ -8,6 +9,7 @@ export function unlock() {
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (AC) ctx = new AC();
+    if (ctx) music.attach(ctx);
   }
   ctx?.resume?.();
 }
@@ -66,6 +68,7 @@ if (window.speechSynthesis) {
 export function say(text) {
   if (!opts.voice || !window.speechSynthesis) return;
   window.speechSynthesis.cancel();
+  music.duckForVoice(0.4 + text.length * 0.06);
   const u = new SpeechSynthesisUtterance(text);
   u.lang = voice?.lang || 'es-ES';
   if (voice) u.voice = voice;
