@@ -1,5 +1,23 @@
 {
-  "jefes": {},
+  "jefes": {
+    "acechador-nocturno": "acechador-nocturno.webp",
+    "bestia-de-escarcha": "bestia-de-escarcha.webp",
+    "caballero-del-abismo": "caballero-del-abismo.webp",
+    "centinela-mecanico": "centinela-mecanico.webp",
+    "coloso-de-obsidiana": "coloso-de-obsidiana.webp",
+    "espectro-del-portal": "espectro-del-portal.webp",
+    "rey-lobo-de-ceniza": "rey-lobo-de-ceniza.webp",
+    "senor-de-las-ruinas": "senor-de-las-ruinas.webp",
+    "titan-de-hierro-rojo": "titan-de-hierro-rojo.webp",
+    "verdugo-sin-rostro": "verdugo-sin-rostro.webp"
+  },
   "rivales": {},
-  "fondos": {}
+  "fondos": {
+    "duro": "duro.webp",
+    "elite": "elite.webp",
+    "normal": "normal.webp"
+  },
+  "inicio": {
+    "cazador": "cazador.webp"
+  }
 }

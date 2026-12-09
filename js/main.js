@@ -273,6 +273,7 @@ function renderHunterTab() {
 
 // ---------- Inicio ----------
 function renderHome() {
+  const heroArt = artUrl('inicio', 'cazador');
   const rank = P.hunterRank(st);
   const hl = P.hunterLevel(st);
   const nextRank = P.rankFor(rank.to);
@@ -291,7 +292,8 @@ function renderHome() {
     </div>`;
 
   $('#tab-inicio').innerHTML = `
-    <div class="header">
+    <div class="header${heroArt ? ' hero' : ''}">
+      ${heroArt ? `<div class="hero-img" style="background-image:url(${heroArt})"></div>` : ''}
       <div>
         <div class="logo">PORTALES</div>
         <div class="hunter-name">${esc(st.name)} · Nivel ${hl.toFixed(1).replace('.', ',')}</div>

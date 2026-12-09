@@ -521,7 +521,19 @@ export class Fight {
       this.drawVortex(now, W, H, hue);
     }
 
-    // Piso con grilla en perspectiva
+    if (!bg) this.drawFloor(now, W, H, hue);
+
+    // Partículas flotando
+    for (const p of this.bgSeed) {
+      p.y -= p.v * 0.05;
+      if (p.y < 0) p.y = 1;
+      ctx.fillStyle = `hsla(${hue + 20}, 90%, 70%, ${0.25 + 0.3 * Math.sin(now / 600 + p.x * 10) ** 2})`;
+      ctx.beginPath(); ctx.arc(p.x * W, p.y * H, p.s * (W / 400), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  drawFloor(now, W, H, hue) {
+    const { ctx } = this;
     const hz = H * 0.72;
     const floor = ctx.createLinearGradient(0, hz, 0, H);
     floor.addColorStop(0, `hsla(${hue}, 60%, 8%, 0.6)`);
@@ -540,13 +552,6 @@ export class Fight {
     ctx.fillStyle = line;
     ctx.fillRect(0, hz - 1, W, Math.max(2, W * 0.004));
 
-    // Partículas flotando
-    for (const p of this.bgSeed) {
-      p.y -= p.v * 0.05;
-      if (p.y < 0) p.y = 1;
-      ctx.fillStyle = `hsla(${hue + 20}, 90%, 70%, ${0.25 + 0.3 * Math.sin(now / 600 + p.x * 10) ** 2})`;
-      ctx.beginPath(); ctx.arc(p.x * W, p.y * H, p.s * (W / 400), 0, Math.PI * 2); ctx.fill();
-    }
   }
 
   // Remolino del portal que gira detrás del jefe.
