@@ -259,6 +259,56 @@ export class BoxingFight extends Fight {
     ctx.fillRect(W * 0.25, H * 0.75, W * 0.5 * (1 - k), H * 0.01);
   }
 
+  // Fondo del ring: estadio a oscuras, público, flashes de cámaras y reflectores.
+  drawBackground(now, W, H) {
+    const { ctx } = this;
+    const hue = this.rival.hue;
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#05040b');
+    g.addColorStop(0.55, `hsl(${hue}, 35%, 9%)`);
+    g.addColorStop(1, '#040308');
+    ctx.fillStyle = g;
+    ctx.fillRect(-20, -20, W + 40, H + 40);
+    // Público
+    this.crowd ||= Array.from({ length: 34 }, (_, i) => ({ x: i / 33, r: 0.025 + Math.random() * 0.012, row: i % 2, ph: Math.random() * 6 }));
+    for (const c of this.crowd) {
+      const y = H * (0.5 + c.row * 0.045) + Math.sin(now / 400 + c.ph) * H * 0.004;
+      ctx.fillStyle = c.row ? '#0d0a16' : '#120e1e';
+      ctx.beginPath(); ctx.arc(c.x * W, y, c.r * W, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(c.x * W - c.r * W * 1.3, y + c.r * W * 0.8, c.r * W * 2.6, H * 0.1);
+    }
+    // Flashes de cámaras
+    this.flashes ||= [];
+    if (Math.random() < 0.06) this.flashes.push({ x: Math.random() * W, y: H * (0.45 + Math.random() * 0.12), t: now });
+    this.flashes = this.flashes.filter((f) => now - f.t < 160);
+    for (const f of this.flashes) {
+      const k = 1 - (now - f.t) / 160;
+      const fl = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, W * 0.05);
+      fl.addColorStop(0, `rgba(255,255,255,${k})`); fl.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = fl; ctx.fillRect(f.x - W * 0.05, f.y - W * 0.05, W * 0.1, W * 0.1);
+    }
+    // Lona del ring
+    const hz = H * 0.74;
+    const lona = ctx.createLinearGradient(0, hz, 0, H);
+    lona.addColorStop(0, `hsl(${hue}, 30%, 16%)`); lona.addColorStop(1, `hsl(${hue}, 30%, 5%)`);
+    ctx.fillStyle = lona;
+    ctx.beginPath(); ctx.moveTo(W * 0.1, hz); ctx.lineTo(W * 0.9, hz); ctx.lineTo(W * 1.3, H + 20); ctx.lineTo(-W * 0.3, H + 20); ctx.closePath(); ctx.fill();
+    // Reflectores
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const side of [-1, 1]) {
+      const sx = W / 2 + side * W * 0.35 + Math.sin(now / 1800 + side) * W * 0.04;
+      const cone = ctx.createLinearGradient(0, 0, 0, H * 0.85);
+      cone.addColorStop(0, 'rgba(255, 245, 220, 0.22)'); cone.addColorStop(1, 'rgba(255, 245, 220, 0)');
+      ctx.fillStyle = cone;
+      ctx.beginPath(); ctx.moveTo(sx - W * 0.03, -10); ctx.lineTo(sx + W * 0.03, -10); ctx.lineTo(W / 2 + side * W * 0.02 + W * 0.28, H * 0.85); ctx.lineTo(W / 2 + side * W * 0.02 - W * 0.28, H * 0.85); ctx.closePath(); ctx.fill();
+    }
+    const spot = ctx.createRadialGradient(W / 2, H * 0.82, 0, W / 2, H * 0.82, W * 0.45);
+    spot.addColorStop(0, 'rgba(255, 240, 210, 0.18)'); spot.addColorStop(1, 'rgba(255, 240, 210, 0)');
+    ctx.fillStyle = spot; ctx.fillRect(0, H * 0.6, W, H * 0.4);
+    ctx.restore();
+  }
+
   drawBoss(now, W, H) {
     const { ctx } = this;
     const r = this.rival;
