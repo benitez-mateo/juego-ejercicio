@@ -12,6 +12,7 @@ import { framingHint, isGuard, RepCounter, CAMERA_EXERCISES } from './detectors.
 import * as P from './progression.js';
 import { renderHunter } from './hunter.js';
 import { artUrl } from './art.js';
+import * as Cine from './cinematics.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,6 +26,8 @@ st.tower ||= { floor: 1, best: 0, day: '', tries: 0 };
 st.days ||= {};
 Base.migrate(st.base);
 st.ring ||= { level: 0, day: '', wins: 0, losses: 0 };
+st.settings.cinematics ??= true; // portal, jefe y subida de rango
+st.settings.intro ??= 'auto'; // auto: completa la primera vez y después corta
 Base.tick(st.base);
 S.save();
 configureAudio({ sound: st.settings.sound, voice: st.settings.voice });
@@ -464,6 +467,7 @@ function stopCamera() {
 // El navegador solo deja sonar audio después de un toque, así que arranca con el primero.
 function ensureMusic() {
   if (!st.settings.music) return music.stop();
+  if (!fight && Cine.isPlaying()) return music.stop();
   if (!fight && !st.settings.menuMusic && !musicPreview) return music.stop();
   music.start();
 }
@@ -498,7 +502,21 @@ async function keepAwake(on) {
   } catch { /* no soportado */ }
 }
 
-function startFight(testMode) {
+// Antes de pelear, la cinemática de entrada al portal (se saltea con un toque).
+let entering = false;
+async function startFight(testMode) {
+  if (!pendingPortal || entering) return;
+  if (st.settings.cinematics) {
+    entering = true;
+    $('#setup').classList.add('hidden');
+    music.stop();
+    await Cine.portalEntry(pendingPortal, { name: st.name });
+    entering = false;
+  }
+  beginFight(testMode);
+}
+
+function beginFight(testMode) {
   if (!pendingPortal) return;
   const portal = pendingPortal;
   if (!portal.kind) st.energy.used += 1;
@@ -570,6 +588,14 @@ function fightSettings(portal) {
 function updateHud(f, now) {
   music.setMood(fightMood(f, now));
   const en = f.enemy;
+  if (en?.boss && !f.bossCineShown) {
+    f.bossCineShown = true;
+    if (st.settings.cinematics) {
+      f.banner = null;
+      f.nextAttackAt = Math.max(f.nextAttackAt, now + 3500); // que no te ataque durante la presentación
+      Cine.bossIntro(en.name, f.portal.floor?.guardian ? { label: '👑 GUARDIÁN DE LA TORRE', color: '#7df9ff' } : {});
+    }
+  }
   const name = en ? `${en.name} · Nv ${en.level}${en.boss ? ' 👑' : ''}` : f.portal.boss.name;
   if ($('#hud-boss').textContent !== name) $('#hud-boss').textContent = name;
   const h = f.portal.horde;
@@ -785,6 +811,7 @@ function endFight(sum) {
     <button class="btn primary" id="btn-results-ok">Continuar</button>
   `;
   $('#results').classList.remove('hidden');
+  if (up.rankUp && st.settings.cinematics) Cine.rankUp(P.hunterRank(st));
   $('#btn-results-ok').addEventListener('click', () => {
     $('#results').classList.add('hidden');
     showTab('inicio');
@@ -1090,6 +1117,14 @@ function renderSettings() {
       <button class="btn" id="btn-music-test">${musicPreview ? '⏹ Parar prueba' : '▶ Escuchar cómo suena en la pelea'}</button>
     </div>
     <div class="panel">
+      <h3>Cinemáticas</h3>
+      <div class="field"><span>Intro al abrir el juego</span><select id="set-intro">
+        ${[['auto', 'Completa la 1ª vez, después corta'], ['full', 'Siempre completa'], ['short', 'Siempre corta'], ['off', 'Sin intro']].map(([v, l]) => `<option value="${v}" ${s.intro === v ? 'selected' : ''}>${l}</option>`).join('')}
+      </select></div>
+      <div class="field"><span>Cinemáticas de portal, jefe y rango</span><input type="checkbox" id="set-cine" ${s.cinematics ? 'checked' : ''}></div>
+      <button class="btn" id="btn-intro">▶ Ver la intro completa</button>
+    </div>
+    <div class="panel">
       <h3>Cómo jugar</h3>
       <p class="small">Apoyá el celu a unos 2 metros, a la altura del pecho, y hacé sombra de boxeo. Cada golpe que detecta la cámara le pega al jefe.</p>
       <p class="small">Cuando escuches <b>"Agachate"</b>, hacé una sentadilla. Cuando escuches <b>"Guardia"</b>, subí las dos manos a la cara. Si esquivás o bloqueás, tu daño sube por 3 segundos.</p>
@@ -1114,6 +1149,9 @@ function renderSettings() {
   bind('#set-voice', (el) => { s.voice = el.checked; });
   bind('#set-sound', (el) => { s.sound = el.checked; });
   bind('#set-test', (el) => { s.testMode = el.checked; });
+  bind('#set-intro', (el) => { s.intro = el.value; });
+  bind('#set-cine', (el) => { s.cinematics = el.checked; });
+  $('#btn-intro').addEventListener('click', () => playOpening(true));
   const syncMusic = () => {
     music.configure({ enabled: s.music, volume: s.musicVol });
     if (s.musicStyle !== 'auto') music.setStyle(s.musicStyle);
@@ -1154,6 +1192,18 @@ function renderSettings() {
 // ---------- Arranque ----------
 checkWeekReward();
 render();
+
+// Cinemática de apertura: completa la primera vez, después una versión corta con el título.
+async function playOpening(forceFull = false) {
+  const mode = forceFull ? 'full' : st.settings.intro;
+  if (mode === 'off') return;
+  const full = mode === 'full' || (mode === 'auto' && !st.introSeen);
+  music.stop();
+  await Cine.opening({ name: st.name, short: !full });
+  if (full && !st.introSeen) { st.introSeen = true; S.save(); }
+  ensureMusic();
+}
+playOpening();
 setInterval(() => {
   if (currentTab === 'inicio' && !fight) {
     const before = st.base.raid?.state;
