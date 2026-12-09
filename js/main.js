@@ -1099,7 +1099,7 @@ function renderSettings() {
     </div>
     <div class="panel">
       <h3>Datos</h3>
-      <p class="small muted">Tu progreso se guarda en este navegador.</p>
+      <p class="small muted">Tu progreso se guarda en este navegador. Las fotos del físico también, y se borran aparte desde Cazador → Físico.</p>
       <button class="btn" id="btn-reset" style="border-color:var(--red);color:var(--red)">Borrar todo el progreso</button>
     </div>
   `;

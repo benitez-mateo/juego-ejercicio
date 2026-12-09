@@ -19,6 +19,7 @@ Juego de navegador para entrenar en casa sin hacer ruido. Apoyás el celu a unos
 - **Equipo** (guantes, muñequeras, armadura, amuleto) con rarezas y mejoras en la forja, y **habilidades** que se activan con gestos.
 - **Torre del Abismo**: pisos infinitos con guardianes cada 10 y una pequeña historia.
 - **Gráfico de progreso** en la pestaña Cazador.
+- **Fotos del físico** (Cazador → Físico): temporizador, guía transparente con la foto anterior para pararte igual, peso opcional y comparador antes/ahora deslizando el dedo. Las fotos se guardan solo en el navegador del teléfono (IndexedDB) y nunca se suben a ningún lado.
 - La **cámara cuenta** flexiones, sentadillas, fondos, puentes y planchas en la misión de fuerza.
 
 ## Cómo probarlo en la computadora
