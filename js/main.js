@@ -6,7 +6,8 @@ import { standings, myPosition, lastWeekResult, ago, WEEK_REWARDS, nemesisOf, ri
 import { Fight } from './fight.js';
 import { BoxingFight, rivalFor, rivalName } from './boxing.js';
 import { bossHp } from './content.js';
-import { sfx, unlock, configure as configureAudio, vibrate } from './audio.js';
+import { sfx, unlock, configure as configureAudio, vibrate, say } from './audio.js';
+import * as Coach from './coach.js';
 import * as music from './music.js';
 import { framingHint, isGuard, RepCounter, CAMERA_EXERCISES, HandsUp } from './detectors.js';
 import * as P from './progression.js';
@@ -951,6 +952,12 @@ window.addEventListener('keydown', (e) => {
     if (k === 'k') evalInput('hold');
     return;
   }
+  if (repState && !repState.done && st.settings.testMode && !e.repeat) {
+    const k = e.key.toLowerCase();
+    if (k === 'j' && repState.phase === 'go' && !repState.hold) addRep(repState);
+    if (k === 'k') repState.fakeHold = !repState.fakeHold;
+    return;
+  }
   if (!fight || e.repeat) return;
   const k = e.key.toLowerCase();
   if (k === 'p') return fight.togglePause();
@@ -1235,28 +1242,46 @@ let repState = null;
 async function openRepCam(ex, plan) {
   const cfg = CAMERA_EXERCISES[ex.id];
   const hold = !!cfg.hold;
-  repState = { ex, plan, done: false };
+  const uni = Coach.isUnilateral(ex);
+  const tempo = Coach.tempoFor(ex.id);
+  if (repState?.timer) clearInterval(repState.timer);
+  repState = {
+    ex, plan, done: false, hold, uni, side: 1, sideCounts: [], phase: 'intro', value: 0, holdMs: 0,
+    phaseAt: performance.now(), seenSince: 0, lastRepT: 0, saidSlower: false, lastWarn: 0, lastSec: -1, fakeHold: false,
+    cadence: tempo?.ph && !hold ? new Coach.Cadence(tempo.ph, say, () => (repState?.value ? Coach.numWord(repState.value) : '')) : null,
+  };
   repCounter = null;
   if (tracker) tracker.onFrame = () => {};
   $('#rep-title').textContent = ex.name;
   $('#rep-place').textContent = cfg.place;
-  $('#rep-goal').textContent = hold ? `Objetivo: ${ex.target} segundos` : `Objetivo: ${ex.target} repeticiones`;
+  $('#rep-goal').textContent = `${hold ? `Objetivo: ${ex.target} segundos` : `Objetivo: ${ex.target} repeticiones`}${uni ? ' por lado' : ''}`;
   $('#rep-count').textContent = '0';
   $('#rep-status').textContent = '';
   $('#rep-cam').classList.remove('hidden');
   $('#rep-wrap').prepend($('#video'));
+  const state = repState;
+  const intro = Coach.introLine(ex, hold, st.strength.done.length === 0);
+  state.introMs = Math.max(3500, intro.length * 70); // que no corte la explicación
+  say(intro);
+  state.timer = setInterval(() => repTick(state), 100);
+  let camOk = false;
   try {
     const Pm = await getPose();
     tracker = tracker || new Pm.Tracker($('#video'));
     if (!tracker.running) await tracker.start((m) => { $('#rep-status').textContent = m; });
-    if (!tracker.running || !repState || repState.ex !== ex) return; // se cerró mientras cargaba
+    if (!tracker.running || repState !== state) return; // se cerró mientras cargaba
+    camOk = true;
     $('#rep-status').textContent = 'Ponete en posición';
   } catch (e) {
     $('#rep-status').textContent = `No se pudo usar la cámara: ${e.message || e}. Podés marcar la serie a mano.`;
+  }
+  if (!camOk) {
+    if (st.settings.testMode) { state.seenSince = performance.now(); state.testOnly = true; }
     return;
   }
   const v = $('#video');
-  repCounter = new RepCounter(ex.id, (v.videoWidth || 4) / (v.videoHeight || 3));
+  state.aspect = (v.videoWidth || 4) / (v.videoHeight || 3);
+  repCounter = new RepCounter(ex.id, state.aspect);
   const canvas = $('#rep-skeleton');
   const ctx2 = canvas.getContext('2d');
   const hands = new HandsUp(1200);
@@ -1264,42 +1289,130 @@ async function openRepCam(ex, plan) {
     const r = canvas.getBoundingClientRect();
     if (canvas.width !== Math.round(r.width)) { canvas.width = Math.round(r.width); canvas.height = Math.round(r.height); }
     poseMod.drawSkeleton(ctx2, f.img, canvas.width, canvas.height);
-    if (!repState || repState.done) return;
+    if (repState !== state || state.done) return;
     // Las dos manos arriba de la cabeza terminan la serie sin tocar el celu.
     if (hands.update(f.img, f.t)) { finishRepSet(false); return; }
     const ev = repCounter.update(f.img, f.t);
-    const ang = repCounter.angle;
-    if (hold) {
-      const secs = Math.floor(repCounter.holdMs / 1000);
-      $('#rep-count').textContent = String(secs);
-      $('#rep-status').textContent = ang === null ? 'No te veo bien: revisá dónde está el celu' : repCounter.holding ? '¡Bien! Aguantá…' : 'Ponete en posición (el tiempo corre solo cuando la postura es correcta)';
-      if (secs !== repState.lastSec) { repState.lastSec = secs; if (repCounter.holding && secs > 0) sfx.click(); }
-      if (secs >= ex.target) finishRepSet(true);
-    } else {
-      $('#rep-status').textContent = ang === null ? 'No te veo bien: revisá dónde está el celu' : repCounter.state === 'work' ? '¡Abajo! Ahora subí' : `Ángulo ${Math.round(ang)}°`;
-      if (ev?.type === 'rep') {
-        $('#rep-count').textContent = String(ev.reps);
-        sfx.coin();
-        vibrate(40);
-        if (ev.reps >= ex.target) finishRepSet(true);
-      }
-    }
+    state.visible = repCounter.angle !== null;
+    state.holding = repCounter.holding;
+    if (!state.visible) state.seenSince = 0;
+    else if (!state.seenSince) state.seenSince = performance.now();
+    if (state.phase === 'go' && ev?.type === 'rep') addRep(state);
   };
+}
+
+// Reloj de la serie: arranque guiado, tiempo de las isométricas, cambio de lado y avisos de voz.
+function repTick(state) {
+  if (repState !== state || state.done) { clearInterval(state.timer); return; }
+  const now = performance.now();
+  const { ex } = state;
+  const visible = state.testOnly || state.visible;
+  if (state.phase === 'intro' || state.phase === 'switch') {
+    const wait = state.phase === 'switch' ? Coach.sideRest(ex) * 1000 : state.introMs;
+    const since = now - state.phaseAt;
+    const ready = state.phase === 'switch' ? since >= wait - 3000 : visible && state.seenSince && now - state.seenSince > 1500 && since > wait - 3000;
+    if (state.phase === 'switch') $('#rep-status').textContent = `Cambio de lado: ${Math.max(0, Math.ceil((wait - since) / 1000))} s`;
+    else $('#rep-status').textContent = visible ? 'Te veo. Arrancamos…' : 'Ponete en posición, que te vea entero';
+    if (ready && !state.countAt) { state.countAt = now; say('tres, dos, uno, ¡ya!'); }
+    if (state.countAt && now - state.countAt > 2600) {
+      state.countAt = 0;
+      state.phase = 'go';
+      state.phaseAt = now;
+      state.lastRepT = now;
+      sfx.bell();
+      if (state.hold) say('Aguantá');
+      else setTimeout(() => state.cadence?.start(), 700);
+    }
+    return;
+  }
+  if (state.phase !== 'go') return;
+  if (!visible && now - state.lastWarn > 7000) { state.lastWarn = now; say('No te veo. Acomodá el celu'); }
+  if (state.hold) {
+    const holding = state.testOnly ? state.fakeHold : state.holding;
+    const dt = Math.min(250, now - (state.lastT || now));
+    state.lastT = now;
+    if (holding) state.holdMs += dt;
+    else if (visible && state.holdMs > 2000 && now - state.lastWarn > 5000) { state.lastWarn = now; say('Volvé a la posición'); }
+    const secs = Math.floor(state.holdMs / 1000);
+    state.value = secs;
+    $('#rep-count').textContent = String(secs);
+    $('#rep-status').textContent = !visible ? 'No te veo bien: revisá dónde está el celu' : holding ? `¡Bien! Aguantá…${state.uni ? ` (lado ${state.side})` : ''}` : 'Ponete en posición (el tiempo corre solo cuando la postura es correcta)';
+    if (secs !== state.lastSec) {
+      state.lastSec = secs;
+      const left = ex.target - secs;
+      const t = Coach.tempoFor(ex.id) || {};
+      if (secs > 0 && holding) sfx.click();
+      if (secs > 0 && left > 0) {
+        if (left <= 5) say(Coach.numWord(left));
+        else if (secs % 10 === 0) say(t.every10 ? `${Coach.numWord(secs)}. ${t.every10}` : Coach.numWord(secs));
+        else if (t.every5 && secs % 5 === 0) say(t.every5[(secs / 5) % t.every5.length]);
+      }
+      if (secs >= ex.target) sideDone(state);
+    }
+  } else {
+    $('#rep-status').textContent = !visible ? 'No te veo bien: revisá dónde está el celu' : `Seguí la voz${state.uni ? ` · lado ${state.side}` : ''}${repCounter?.angle != null ? ` · ángulo ${Math.round(repCounter.angle)}°` : ''}`;
+  }
+}
+
+function addRep(state) {
+  const now = performance.now();
+  const cyc = Coach.cycleSec(state.ex.id) * 1000;
+  if (cyc && now - state.lastRepT < cyc * 0.55 && !state.saidSlower) { state.saidSlower = true; say('Más lento'); }
+  state.lastRepT = now;
+  state.value += 1;
+  $('#rep-count').textContent = String(state.value);
+  sfx.coin();
+  vibrate(40);
+  if (state.value >= state.ex.target) sideDone(state);
+}
+
+function sideDone(state) {
+  state.cadence?.stop();
+  if (state.uni && state.side === 1) {
+    state.sideCounts.push(state.value);
+    state.side = 2;
+    state.phase = 'switch';
+    state.phaseAt = performance.now();
+    state.value = 0;
+    state.holdMs = 0;
+    state.lastSec = -1;
+    state.saidSlower = false;
+    if (repCounter) repCounter = new RepCounter(state.ex.id, state.aspect);
+    $('#rep-count').textContent = '0';
+    say(Coach.switchLine(state.ex));
+    sfx.bell();
+    vibrate([60, 60, 60]);
+    return;
+  }
+  say('¡Serie completa!');
+  finishRepSet(true);
+}
+
+// Cuenta final: en los ejercicios por lado vale el lado más flojo.
+function repFinalCount(state) {
+  if (!state) return 0;
+  const cur = state.hold ? Math.floor(state.holdMs / 1000) : state.value;
+  if (!state.uni) return cur;
+  return state.side === 2 ? Math.min(state.sideCounts[0] ?? 0, cur) : 0;
 }
 
 function finishRepSet(auto) {
   if (!repState || repState.done) return;
-  repState.done = true;
-  const { ex, plan } = repState;
-  const count = repCounter ? (CAMERA_EXERCISES[ex.id].hold ? Math.floor(repCounter.holdMs / 1000) : repCounter.reps) : 0;
+  const state = repState;
+  state.done = true;
+  state.cadence?.stop();
+  clearInterval(state.timer);
+  const { ex, plan } = state;
+  const count = repFinalCount(state);
   const ok = count >= ex.target || (count >= ex.target * 0.6 && !auto);
   closeRepCam();
+  const unit = CAMERA_EXERCISES[ex.id].hold ? 'segundos' : 'repeticiones';
   if (ok) {
     sfx.win();
-    toast(`✅ ${count} ${CAMERA_EXERCISES[ex.id].hold ? 'segundos' : 'repeticiones'} verificadas`, 2000);
+    toast(`✅ ${count} ${unit}${state.uni ? ' por lado' : ''} verificadas`, 2000);
     completeSet(plan, ex.id, true, count);
   } else {
-    toast(`La cámara contó ${count}. Necesitás al menos ${Math.ceil(ex.target * 0.6)} para que cuente la serie.`, 3000);
+    toast(state.uni && state.side === 1 ? 'Falta el otro lado para que cuente la serie. Podés marcarla a mano.' : `La cámara contó ${count}. Con ${Math.ceil(ex.target * 0.6)} ya cuenta la serie.`, 3000);
   }
 }
 
@@ -1310,7 +1423,7 @@ function closeRepCam() {
   $('.cam-wrap.big').prepend($('#video'));
 }
 $('#btn-rep-done').addEventListener('click', () => finishRepSet(false));
-$('#btn-rep-cancel').addEventListener('click', () => { if (repState) repState.done = true; closeRepCam(); });
+$('#btn-rep-cancel').addEventListener('click', () => { if (repState) { repState.done = true; repState.cadence?.stop(); clearInterval(repState.timer); } closeRepCam(); });
 
 function startSetRest(plan, lastId) {
   const ex = plan.find((e) => e.id === lastId);
