@@ -1363,6 +1363,12 @@ function renderSettings() {
     <div class="panel">
       <h3>Datos</h3>
       <p class="small muted">Tu progreso se guarda en este navegador. Las fotos del físico también, y se borran aparte desde Cazador → Físico.</p>
+      <p class="small muted">Guardá una copia para no perder nada si cambiás de celu o se borra el navegador. La copia no incluye las fotos del físico.</p>
+      <div class="grid2" style="margin-bottom:10px">
+        <button class="btn" id="btn-backup">💾 Guardar copia</button>
+        <button class="btn" id="btn-restore">📂 Recuperar copia</button>
+      </div>
+      <input type="file" id="restore-file" accept=".json,application/json" class="hidden">
       <button class="btn" id="btn-reset" style="border-color:var(--red);color:var(--red)">Borrar todo el progreso</button>
     </div>
   `;
@@ -1405,6 +1411,35 @@ function renderSettings() {
     ensureMusic();
   });
   syncMusic();
+  $('#btn-backup').addEventListener('click', () => {
+    S.save();
+    const blob = new Blob([JSON.stringify({ juego: 'portales', version: 1, fecha: new Date().toISOString(), partida: st }, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `portales-copia-${S.dayKey()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast('💾 Copia descargada. Guardala en Drive o mandátela por mail.', 3000);
+  });
+  $('#btn-restore').addEventListener('click', () => $('#restore-file').click());
+  $('#restore-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { return toast('Ese archivo no es una copia de Portales.', 3000); }
+    const save = data?.juego === 'portales' ? data.partida : null;
+    if (!save || typeof save !== 'object' || !save.stats || !save.settings) return toast('Ese archivo no es una copia de Portales.', 3000);
+    const lvl = (x) => S.statLevel(x || 0);
+    const info = `Cazador ${save.name || ''}: fuerza ${lvl(save.stats.fuerza)}, resistencia ${lvl(save.stats.resistencia)}, velocidad ${lvl(save.stats.velocidad)} (copia del ${String(data.fecha || '').slice(0, 10)}).`;
+    if (!confirm(`¿Recuperar esta copia? Reemplaza todo tu progreso actual.\n\n${info}`)) return;
+    st = S.importState(save);
+    prepareState();
+    toast('📂 Progreso recuperado', 2500);
+    showTab('inicio');
+  });
   $('#btn-reset').addEventListener('click', () => {
     if (!confirm('¿Seguro? Se borra todo tu progreso.')) return;
     st = S.reset();

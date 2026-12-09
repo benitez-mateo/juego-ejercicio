@@ -210,6 +210,7 @@ export const CAMERA_EXERCISES = {
   flexdiam: { joint: 'codo', rest: (a) => a > 150, work: (a) => a < 105, place: 'Celu en el piso, de costado, a unos 2 metros.' },
   flexdecl: { joint: 'codo', rest: (a) => a > 150, work: (a) => a < 105, place: 'Celu en el piso, de costado, a unos 2 metros.' },
   pike: { joint: 'codo', rest: (a) => a > 150, work: (a) => a < 110, place: 'Celu en el piso, de costado, a unos 2 metros.' },
+  remo: { joint: 'codo', min: true, rest: (a) => a > 145, work: (a) => a < 95, place: 'Celu de costado, a la altura de la silla, a unos 2 metros. Que se vea el brazo que tira.' },
   fondos: { joint: 'codo', rest: (a) => a > 150, work: (a) => a < 105, place: 'Celu de costado, a la altura de la silla, a unos 2 metros.' },
   bulg: { joint: 'rodilla', min: true, rest: (a) => a > 150, work: (a) => a < 110, place: 'Celu de costado, a la altura de la cintura, a unos 2-3 metros. Que se vean tus piernas.' },
   sent313: { joint: 'rodilla', min: true, rest: (a) => a > 155, work: (a) => a < 110, place: 'Celu de frente o de costado, a la altura de la cintura, a unos 2-3 metros.' },
