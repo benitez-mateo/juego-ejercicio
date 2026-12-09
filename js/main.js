@@ -4,6 +4,8 @@ import * as Base from './base.js';
 import { todaysPortals, todaysMission, missionProgress, todaysStrength } from './content.js';
 import { standings, myPosition, lastWeekResult, ago, WEEK_REWARDS } from './league.js';
 import { Fight } from './fight.js';
+import { BoxingFight, rivalFor, rivalName } from './boxing.js';
+import { bossHp } from './content.js';
 import { sfx, unlock, configure as configureAudio, vibrate } from './audio.js';
 import * as music from './music.js';
 import { framingHint, isGuard } from './detectors.js';
@@ -13,6 +15,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 let st = S.load();
 if (!st.base) st.base = Base.newBase();
+st.ring ||= { level: 0, day: '', wins: 0, losses: 0 };
 Base.tick(st.base);
 S.save();
 configureAudio({ sound: st.settings.sound, voice: st.settings.voice });
@@ -100,6 +103,38 @@ function raidPortal() {
   };
 }
 
+// ---------- Ring de sombras ----------
+function ringCard() {
+  const r = rivalFor(st.ring.level);
+  const usedToday = st.ring.day === S.dayKey();
+  const where = st.ring.level === 0 ? 'Sin ranking' : st.ring.level >= 8 ? `Campeón · ${st.ring.level - 7} defensas` : `Puesto #${9 - st.ring.level} del ranking`;
+  const who = r.defense ? `Defensa del título #${r.defense}` : r.rank === 1 ? 'Pelea por el título' : `#${r.rank} del ranking`;
+  return `<div class="panel ring">
+    <div class="row"><h3 style="margin:0">🥊 Ring de sombras</h3><span class="pill gold">${where}</span></div>
+    <div class="rival"><span class="gl">🥊</span><div><b>${esc(rivalName(r))}</b><small>${who} · ${esc(r.style)} · Récord ${r.defense ? 'invicto' : r.record}</small></div></div>
+    <div class="small muted">${esc(r.tip)} Esquivás moviendo la cabeza al costado, agachándote o con la guardia. No gasta energía.</div>
+    ${usedToday
+      ? `<div class="small" style="margin-top:8px">Ya peleaste hoy. El ring abre de nuevo en <b data-ring-cd>${S.fmtDuration(S.msToMidnight())}</b>.</div>`
+      : '<button class="btn primary" data-ring>Subir al ring</button>'}
+  </div>`;
+}
+
+function ringPortal() {
+  const r = rivalFor(st.ring.level);
+  return {
+    kind: 'ring',
+    rival: r,
+    boss: { name: rivalName(r), hue: r.hue, eye: '#ffffff', shape: 'boxer' },
+    tier: { id: 'ring', label: `Ring de sombras · ${r.style}`, mult: 0.9 + r.level * 0.04, reward: 1.6, color: '#ffd23f' },
+    hp: Math.round((bossHp(st, 1) * 0.75 * r.hp) / 50) * 50,
+  };
+}
+
+function openRingSetup() {
+  if (st.ring.day === S.dayKey()) return toast('Ya peleaste en el ring hoy. Volvé mañana.');
+  showSetup(ringPortal());
+}
+
 function openRaidSetup() {
   if (st.base.raid?.state !== 'active') return toast('No hay ninguna oleada atacando.');
   showSetup(raidPortal());
@@ -161,6 +196,8 @@ function renderHome() {
 
     ${raidCard()}
 
+    ${ringCard()}
+
     <div class="grid2">
       <div class="panel">
         <h3>Energía</h3>
@@ -214,6 +251,7 @@ function renderHome() {
   `;
   document.querySelectorAll('[data-portal]').forEach((b) => b.addEventListener('click', () => { unlock(); openSetup(Number(b.dataset.portal)); }));
   bindRaidCard();
+  document.querySelectorAll('[data-ring]').forEach((b) => b.addEventListener('click', () => { unlock(); openRingSetup(); }));
   document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.go)));
 }
 
@@ -341,13 +379,15 @@ async function keepAwake(on) {
 function startFight(testMode) {
   if (!pendingPortal) return;
   const portal = pendingPortal;
-  if (portal.kind !== 'raid') st.energy.used += 1;
+  if (!portal.kind) st.energy.used += 1;
+  if (portal.kind === 'ring') st.ring.day = S.dayKey();
   S.save();
   $('#setup').classList.add('hidden');
   $('#fight').classList.remove('hidden');
   $('#rest').classList.add('hidden');
   const useTest = testMode || st.settings.testMode || !tracker?.running;
   $('#test-pad').classList.toggle('hidden', !useTest);
+  $('#test-pad').classList.toggle('ring', portal.kind === 'ring');
   $('#hud-boss').textContent = portal.boss.name;
 
   // Vista chica de la cámara durante la pelea
@@ -371,7 +411,8 @@ function startFight(testMode) {
     toast(`🎵 ${cs.name} · ${cs.bpm} BPM`, 1800);
   }
   musicPreview = false;
-  fight = new Fight({
+  const FightClass = portal.kind === 'ring' ? BoxingFight : Fight;
+  fight = new FightClass({
     portal,
     settings: fightSettings(portal),
     mods: { dmgMult: Base.damageBonus(st.base), fuerzaLvl: lv('fuerza'), velocidadLvl: lv('velocidad') },
@@ -443,6 +484,8 @@ window.addEventListener('keydown', (e) => {
   if (k === 'k' || k === 'arrowright') fight.input('punch', 'right');
   if (k === 's' || k === 'arrowdown') fight.input('duck');
   if (k === 'g' || k === 'arrowup') fight.input('guard');
+  if (k === 'a') fight.input('lean', 'left');
+  if (k === 'd') fight.input('lean', 'right');
 });
 
 // ---------- Recompensas ----------
@@ -497,9 +540,23 @@ function endFight(sum) {
   r.totalSquats += sum.squats;
   if (win) r.bossesDefeated += 1;
 
-  if (win && !isRaid) cleared().push(sum.portal.index);
+  if (win && !sum.portal.kind) cleared().push(sum.portal.index);
+  const isRing = sum.portal.kind === 'ring';
+  let ringLine = '';
+  if (isRing) {
+    if (win) {
+      st.ring.wins += 1;
+      st.ring.level += 1;
+      const next = rivalFor(st.ring.level);
+      const pos = st.ring.level >= 8 ? (st.ring.level === 8 ? '¡Sos el campeón del ring!' : 'Retuviste el título.') : `Subiste al puesto #${9 - st.ring.level} del ranking.`;
+      ringLine = `<div class="record">🥊 ${pos} Mañana: ${esc(rivalName(next))}${next.defense ? ` (defensa #${next.defense})` : ''}.</div>`;
+    } else {
+      st.ring.losses += 1;
+      ringLine = `<div class="record" style="color:var(--muted)">🥊 Revancha mañana contra ${esc(sum.portal.boss.name)}.</div>`;
+    }
+  }
   // Para la dificultad: guardamos el daño de las peleas en las que llegaste al final.
-  if (!isRaid && (win || sum.result === 'escape')) {
+  if (!sum.portal.kind && (win || sum.result === 'escape')) {
     st.recentDamage.push(win ? Math.max(sum.damage, sum.bossMax) : sum.damage);
     st.recentDamage = st.recentDamage.slice(-8);
   }
@@ -522,7 +579,9 @@ function endFight(sum) {
 
   if (raidLoot) Base.markRaidSeen(st.base);
   S.save();
-  const title = isRaid
+  const title = isRing
+    ? ({ win: sum.decision ? '¡GANASTE POR PUNTOS!' : '¡NOCAUT!', escape: 'PERDISTE POR PUNTOS', lose: 'TE NOQUEARON' }[sum.result])
+    : isRaid
     ? ({ win: '¡BASE DEFENDIDA!', escape: 'LA OLEADA SIGUE', lose: 'TE REPLEGASTE' }[sum.result])
     : ({ win: '¡VICTORIA!', escape: 'EL JEFE ESCAPÓ', lose: 'CAÍSTE' }[sum.result]);
   const raidLine = !isRaid ? '' : raidLoot
@@ -534,6 +593,7 @@ function endFight(sum) {
     <div class="result-title" style="color:${color}">${title}</div>
     <div class="result-sub">${esc(sum.portal.boss.name)} · ${pct}% de daño</div>
     ${raidLine}
+    ${ringLine}
     ${records.map((x) => `<div class="record">🏅 ¡Nuevo récord! ${esc(x)}</div>`).join('')}
     <div class="kv">
       <div><small>Golpes</small><b>${sum.punches}</b></div>
@@ -779,6 +839,7 @@ function renderSettings() {
       <h3>Cómo jugar</h3>
       <p class="small">Apoyá el celu a unos 2 metros, a la altura del pecho, y hacé sombra de boxeo. Cada golpe que detecta la cámara le pega al jefe.</p>
       <p class="small">Cuando escuches <b>"Agachate"</b>, hacé una sentadilla. Cuando escuches <b>"Guardia"</b>, subí las dos manos a la cara. Si esquivás o bloqueás, tu daño sube por 3 segundos.</p>
+      <p class="small">En el <b>🥊 Ring de sombras</b> peleás contra boxeadores rivales, uno por día. Con la guardia arriba tus golpes pegan poco: esperá a que se abra (dice <b>¡ABIERTO!</b>) o esquivá y contraatacá. Cuando escuches <b>"Izquierda"</b> o <b>"Derecha"</b>, mové la cabeza y el torso para ese lado sin mover los pies; <b>"Abajo"</b> es agacharte y <b>"Guardia"</b> es cubrirte. Si no hay nocaut, deciden los jueces. En la compu: A y D para esquivar.</p>
       <p class="small">En la <b>Ráfaga</b> tu daño se duplica: golpeá lo más rápido que puedas durante 8 segundos.</p>
       <p class="small">Si la cámara cuenta golpes de más o de menos, ajustá la sensibilidad. En la computadora, el modo prueba usa J/K para golpear, S para agacharte y G para la guardia.</p>
     </div>
@@ -843,6 +904,7 @@ setInterval(() => {
     Base.tick(st.base);
     if (st.base.raid?.state !== before) { S.save(); return render(); }
     updateRaidCountdown();
+    document.querySelectorAll('[data-ring-cd]').forEach((el) => { el.textContent = S.fmtDuration(S.msToMidnight()); });
     const cd = $('#cd');
     if (cd) {
       const ms = S.msToMidnight();

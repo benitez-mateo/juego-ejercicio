@@ -139,3 +139,58 @@ export function framingHint(img) {
   if (!visible(img[LM.L_HIP], 0.5) || !visible(img[LM.R_HIP], 0.5)) return 'Alejate hasta que se vea tu cintura.';
   return 'Que se vean tu cabeza, tus brazos y tu cintura.';
 }
+
+// Esquiva lateral (slip): la cabeza se corre hacia un costado respecto de la cadera.
+// En la imagen de la cámara (sin espejo) el lado izquierdo de la persona queda a la derecha,
+// así que una x mayor significa que te inclinaste hacia TU izquierda.
+export class LeanDetector {
+  constructor(opts = {}) {
+    this.base = null;
+    this.side = null; // 'left' | 'right' | null
+    this.offset = 0;
+    this.lastChange = -1e9;
+    this.setSensitivity(opts.sensitivity ?? 1);
+  }
+
+  setSensitivity(s) {
+    this.onT = 0.42 - 0.12 * (s - 1); // en anchos de hombros
+    this.offT = this.onT * 0.55;
+  }
+
+  measure(img) {
+    const n = img?.[LM.NOSE], ls = img?.[LM.L_SH], rs = img?.[LM.R_SH];
+    if (!visible(n, 0.4) || !visible(ls, 0.4) || !visible(rs, 0.4)) return null;
+    const sw = Math.max(0.05, dist2(ls, rs));
+    const lh = img[LM.L_HIP], rh = img[LM.R_HIP];
+    // Referencia: el centro de la cadera; si no se ve, el centro de los hombros (menos preciso).
+    const ref = visible(lh, 0.4) && visible(rh, 0.4) ? (lh.x + rh.x) / 2 : (ls.x + rs.x) / 2;
+    const headX = n.x * 0.7 + ((ls.x + rs.x) / 2) * 0.3;
+    return (headX - ref) / sw;
+  }
+
+  calibrate(img) {
+    const m = this.measure(img);
+    if (m !== null) this.base = m;
+  }
+
+  update(img, t) {
+    const m = this.measure(img);
+    if (m === null) return null;
+    if (this.base === null) this.base = m;
+    const d = m - this.base;
+    this.offset = d;
+    // Si estás derecho, la referencia se reajusta despacio (por si cambiás de postura).
+    if (!this.side && Math.abs(d) < this.offT) this.base = this.base * 0.97 + m * 0.03;
+    if (!this.side && Math.abs(d) > this.onT && t - this.lastChange > 120) {
+      this.side = d > 0 ? 'left' : 'right';
+      this.lastChange = t;
+      return { type: 'lean', side: this.side, t };
+    }
+    if (this.side && Math.abs(d) < this.offT) {
+      this.side = null;
+      this.lastChange = t;
+      return { type: 'center', t };
+    }
+    return null;
+  }
+}
