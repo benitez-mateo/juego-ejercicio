@@ -522,3 +522,22 @@ body::after {
 .ph-grid img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; }
 .ph-grid small { display: block; padding: 4px 6px; font-size: 10px; color: var(--muted); }
 .ph-full { display: block; width: 100%; border-radius: 6px; border: 1px solid var(--line); margin: 12px 0; }
+
+/* Portada del inicio con el cazador */
+.header.hero {
+  position: relative; align-items: flex-end; min-height: 300px;
+  margin: calc(-14px - var(--safe-t)) -14px 14px; padding: calc(14px + var(--safe-t)) 14px 16px;
+  overflow: hidden;
+}
+.header.hero .hero-img { position: absolute; inset: 0; background-size: cover; background-position: center 62%; animation: acercar 20s ease-in-out infinite alternate; }
+.header.hero::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, rgba(10, 7, 20, .5) 0%, transparent 25%, transparent 50%, var(--bg) 100%); }
+@keyframes acercar { to { transform: scale(1.08); } }
+.header.hero::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 45%, rgba(120, 90, 255, .25), transparent 60%);
+  animation: latidoPortal 4s ease-in-out infinite;
+}
+.header.hero > :not(.hero-img) { position: relative; z-index: 2; }
+.header.hero .logo { font-size: 34px; }
+.header.hero .hunter-name { color: #c9d6f0; text-shadow: 0 1px 6px #000; }
+@keyframes latidoPortal { 50% { opacity: .4; } }
