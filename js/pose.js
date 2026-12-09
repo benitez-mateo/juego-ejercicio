@@ -39,16 +39,22 @@ export class Tracker {
 
   async start(onStatus) {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Este navegador no permite usar la cámara. Probá con Chrome y que la página sea https.');
+    // Si llaman a stop() mientras esto carga, no hay que prender nada al terminar.
+    const gen = this.gen = (this.gen || 0) + 1;
     onStatus?.('Pidiendo permiso para la cámara…');
-    this.stream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
       audio: false,
     });
+    if (gen !== this.gen) { stream.getTracks().forEach((t) => t.stop()); return; }
+    this.stream = stream;
     this.video.srcObject = this.stream;
     this.video.muted = true;
     this.video.playsInline = true;
     await this.video.play();
+    if (gen !== this.gen) return;
     await loadModel(onStatus);
+    if (gen !== this.gen) return;
     this.running = true;
     this.loop();
   }
@@ -72,6 +78,7 @@ export class Tracker {
   }
 
   stop() {
+    this.gen = (this.gen || 0) + 1;
     this.running = false;
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;

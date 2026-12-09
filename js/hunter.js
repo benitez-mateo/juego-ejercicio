@@ -193,7 +193,7 @@ function gear(el, ctx) {
     base.res.piezas -= craft.piezas;
     base.res.cristales -= craft.cristales;
     const it = P.makeItem(P.hunterLevel(st), 0.12 * forja);
-    items.push(it);
+    ctx.addItems([it]);
     ctx.sfx.coin();
     ctx.toast(`⚒️ ${P.itemName(it)} (${P.RARITIES[it.rarity].name})`);
     redo();
@@ -216,6 +216,7 @@ function gear(el, ctx) {
   }));
   el.querySelectorAll('[data-sal]').forEach((b) => b.addEventListener('click', () => {
     const it = byId(b.dataset.sal);
+    if (it.rarity >= 2 && !confirm(`¿Desarmar ${P.itemName(it)} (${P.RARITIES[it.rarity].name})? No se puede deshacer.`)) return;
     base.res.piezas += P.salvageValue(it);
     st.gear.items = st.gear.items.filter((x) => x !== it);
     ctx.sfx.click();
