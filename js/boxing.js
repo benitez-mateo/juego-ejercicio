@@ -168,8 +168,7 @@ export class BoxingFight extends Fight {
       if (a.queue.length) this.floaters.push({ x: this.canvas.width / 2, y: this.canvas.height * 0.3, text: MOVES[a.type].okText, t: now, color: '#5fffb0', big: true });
       else this.showBanner(MOVES[a.type].okText, '¡Contraataque! Pegale ahora', '#5fffb0', 1100);
     } else {
-      const dmg = Math.round(9 * this.portal.tier.mult + this.round * 2 + (a.queue.length ? 0 : 2));
-      this.hp = Math.max(0, this.hp - dmg);
+      const dmg = this.takeDamage(9 * this.portal.tier.mult + this.round * 2 + (a.queue.length ? 0 : 2));
       this.stats.hitsTaken += 1;
       this.combo = 0;
       this.redFlash = 1;

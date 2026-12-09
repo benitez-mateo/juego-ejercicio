@@ -27,6 +27,10 @@ export function defaultState() {
     today: { day: '', punches: 0, squats: 0, wins: 0, damage: 0, maxCombo: 0, bestPps: 0 },
     week: { id: '', damage: 0, lastWeekDamage: 0, rewardClaimedFor: '' },
     base: null, // lo crea base.js
+    skills: {}, // nivel de cada habilidad
+    gear: { items: [], equipped: {} },
+    tower: { floor: 1, best: 0, day: '', tries: 0 },
+    days: {}, // resumen por día para el gráfico de progreso
     settings: { roundSec: 60, rounds: 3, restSec: 20, sensitivity: 1, voice: true, sound: true, testMode: false, music: true, musicVol: 0.7, musicStyle: 'auto', menuMusic: true },
     history: [],
   };

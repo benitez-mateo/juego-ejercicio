@@ -43,6 +43,24 @@ export const BUILDINGS = {
     cost: (l) => ({ chatarra: 90 * 1.65 ** l, piezas: 5 * 1.7 ** l }),
     req: { fundicion: 1 },
   },
+  forja: {
+    name: 'Forja', icon: '⚒️',
+    desc: 'Fabrica y mejora equipo. Cada nivel sube el tope de mejora (+5) y la chance de rarezas altas.',
+    cost: (l) => ({ chatarra: 150 * 1.7 ** l, piezas: 10 * 1.75 ** l }),
+    req: { fundicion: 1 },
+  },
+  refineria: {
+    name: 'Refinería', icon: '🧪',
+    desc: 'Convierte energía y piezas en aleación, para mejorar equipo por encima de +5.',
+    cost: (l) => ({ piezas: 30 * 1.75 ** l, energia: 150 * 1.6 ** l }),
+    req: { forja: 1 },
+  },
+  laboratorio: {
+    name: 'Laboratorio', icon: '🔬',
+    desc: '+3% de experiencia de stats por nivel en todo lo que entrenes.',
+    cost: (l) => ({ piezas: 40 * 1.8 ** l, cristales: 15 * 1.5 ** l }),
+    req: { forja: 1 },
+  },
   nucleo: {
     name: 'Núcleo del portal', icon: '💠',
     desc: '+6% de daño en las peleas por nivel.',
@@ -56,12 +74,13 @@ export const RES = {
   energia: { name: 'Energía', icon: '⚡' },
   piezas: { name: 'Piezas', icon: '🧩' },
   cristales: { name: 'Cristales', icon: '💎' },
+  aleacion: { name: 'Aleación', icon: '🔷' },
 };
 
 export function newBase() {
   return {
-    res: { chatarra: 10, energia: 0, piezas: 0, cristales: 0 },
-    lv: { recolector: 1, generador: 0, fundicion: 0, drones: 0, almacen: 0, torreta: 0, muralla: 0, nucleo: 0 },
+    res: { chatarra: 10, energia: 0, piezas: 0, cristales: 0, aleacion: 0 },
+    lv: { recolector: 1, generador: 0, fundicion: 0, drones: 0, almacen: 0, torreta: 0, muralla: 0, forja: 0, refineria: 0, laboratorio: 0, nucleo: 0 },
     raid: null,
     raids: { won: 0, lost: 0 },
     last: Date.now(),
@@ -72,6 +91,14 @@ export function newBase() {
 
 export function offlineCapHours(b) { return Math.min(24, 4 + 2 * b.lv.almacen); }
 export function damageBonus(b) { return 1 + 0.06 * b.lv.nucleo; }
+export function xpBonus(b) { return 1 + 0.03 * (b.lv.laboratorio || 0); }
+
+// Completa campos que no existían en partidas guardadas con versiones anteriores.
+export function migrate(b) {
+  for (const k of Object.keys(RES)) b.res[k] ??= 0;
+  for (const k of Object.keys(BUILDINGS)) b.lv[k] ??= 0;
+  b.raids ||= { won: 0, lost: 0 };
+}
 const growth = (l) => (l <= 0 ? 0 : l * 1.1 ** (l - 1));
 
 // Producción por segundo.
@@ -80,11 +107,13 @@ export function rates(b, now = Date.now()) {
   const chat = 0.05 * growth(b.lv.recolector) * mult;
   const ener = 0.04 * growth(b.lv.generador) * mult;
   const fund = 0.01 * growth(b.lv.fundicion) * mult; // piezas por segundo como máximo
-  return { chatarra: chat, energia: ener, piezas: fund };
+  const ref = 0.003 * growth(b.lv.refineria || 0) * mult; // aleación por segundo como máximo
+  return { chatarra: chat, energia: ener, piezas: fund, aleacion: ref };
 }
 
 // Avanza la base hasta "now". Devuelve lo producido.
 export function tick(b, now = Date.now()) {
+  migrate(b);
   updateRaid(b, now);
   // Durante un ataque la base no produce.
   const stopAt = b.raid && b.raid.state !== 'done' && b.raid.arriveAt < now ? Math.max(b.last, b.raid.arriveAt) : now;
@@ -106,6 +135,16 @@ export function tick(b, now = Date.now()) {
       got.piezas = can;
       got.chatarra -= can * 3;
       got.energia -= can * 2;
+    }
+  }
+  // La refinería consume 5 energía + 1 pieza por cada aleación.
+  if (r.aleacion > 0) {
+    const can = Math.min(r.aleacion * dt, b.res.energia / 5, b.res.piezas);
+    if (can > 0) {
+      b.res.energia -= can * 5;
+      b.res.piezas -= can;
+      b.res.aleacion += can;
+      got.aleacion = can;
     }
   }
   b.lifetime.chatarra += Math.max(0, got.chatarra);
@@ -170,7 +209,7 @@ export function raidLossPct(b) { return Math.max(0.08, 0.3 - 0.03 * b.lv.muralla
 const totalLevels = (b) => Object.values(b.lv).reduce((a, x) => a + x, 0);
 
 export function raidHp(b) {
-  const raw = 1400 + 90 * totalLevels(b) + 200 * b.raids.won;
+  const raw = (1400 + 90 * totalLevels(b) + 200 * b.raids.won) * (b.powerScale || 1);
   const towers = 1 - Math.min(0.6, 0.06 * b.lv.torreta);
   return Math.round((raw * towers) / 50) * 50;
 }

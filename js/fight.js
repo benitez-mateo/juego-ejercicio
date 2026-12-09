@@ -8,13 +8,31 @@ const ATTACKS = {
   guard: { label: '¡GUARDIA!', voice: 'Guardia', hint: 'Subí las dos manos a la cara' },
 };
 
+// Números grandes: 1.234 → "1,2 mil"
+function fmtDmg(n) {
+  if (n < 10000) return String(n);
+  if (n < 1e6) return (n / 1000).toFixed(1).replace('.', ',') + ' mil';
+  return (n / 1e6).toFixed(1).replace('.', ',') + ' M';
+}
+
 export class Fight {
-  // opts: { portal, settings, mods: { dmgMult, fuerzaLvl, velocidadLvl }, canvas, hud, onEnd }
+  // opts: { portal, settings, combat (ver progression.combatStats), taken, canvas, hud, onEnd }
+  // portal.horde = { level, minions, endless } convierte la pelea en una mazmorra: monstruos en fila y un jefe.
   constructor(opts) {
     Object.assign(this, opts);
     this.ctx = this.canvas.getContext('2d');
-    this.bossMax = this.portal.hp;
-    this.bossHp = this.bossMax;
+    this.taken ??= 1;
+    this.kills = 0;
+    this.lootKills = 0;
+    this.bossDefeated = false;
+    this.secondWindUsed = false;
+    this.chargeReadyAt = 0;
+    this.charged = false;
+    this.furyReadyAt = 0;
+    this.furyUntil = 0;
+    this.duckTimes = [];
+    if (this.portal.horde) this.spawnEnemy();
+    else { this.bossMax = this.portal.hp; this.bossHp = this.bossMax; }
     this.hp = 100;
     this.round = 1;
     this.phase = 'countdown';
@@ -63,6 +81,8 @@ export class Fight {
     if (d?.type === 'duck') this.onDuck();
     if (d?.type === 'rise') this.ducking = false;
     this.setGuard(isGuard(img));
+    const now = performance.now();
+    this.tryCharge(now);
   }
 
   calibrate(img) { this.duck.calibrate(img); }
@@ -73,6 +93,85 @@ export class Fight {
     if (kind === 'punch' && this.phase === 'round') this.punch(side, 3);
     if (kind === 'duck') { this.onDuck(); setTimeout(() => { this.ducking = false; }, 500); }
     if (kind === 'guard') { this.setGuard(true); clearTimeout(this._g); this._g = setTimeout(() => this.setGuard(false), 900); }
+    if (kind === 'charge') this.tryCharge(performance.now(), true);
+    if (kind === 'fury') this.tryFury(performance.now(), true);
+  }
+
+  // ---------- Habilidades activas (por gesto) ----------
+  skillState(now = performance.now()) {
+    const c = this.combat;
+    return {
+      charge: c?.charge ? (this.charged ? 'lista' : now >= this.chargeReadyAt ? 'disponible' : Math.ceil((this.chargeReadyAt - now) / 1000)) : null,
+      fury: c?.fury ? (now < this.furyUntil ? 'activa' : now >= this.furyReadyAt ? 'disponible' : Math.ceil((this.furyReadyAt - now) / 1000)) : null,
+    };
+  }
+
+  tryCharge(now, force = false) {
+    const c = this.combat?.charge;
+    if (!c || this.charged || now < this.chargeReadyAt || this.attack || this.phase !== 'round') return;
+    if (!force && !(this.guardNow && now - this.guardSince > 1500)) return;
+    this.charged = true;
+    this.showBanner('💥 GOLPE CARGADO', 'Tu próximo golpe pega fuerte', '#ffb13b', 1000);
+    sfx.coin();
+  }
+
+  tryFury(now, force = false) {
+    const c = this.combat?.fury;
+    if (!c || now < this.furyReadyAt || this.attack || this.phase !== 'round') return;
+    if (!force) {
+      this.duckTimes = this.duckTimes.filter((t) => now - t < 4000);
+      if (this.duckTimes.length < 2) return;
+    }
+    this.duckTimes = [];
+    this.furyUntil = now + c.ms;
+    this.furyReadyAt = now + c.ms + c.cd * (1 - (this.combat.cooldown || 0));
+    this.showBanner('🔥 FURIA', `Daño x${c.mult.toFixed(2)}`, '#ff7a2f', 1200);
+    say('Furia');
+    sfx.warn();
+  }
+
+  // ---------- Mazmorra: monstruos en fila ----------
+  spawnEnemy() {
+    const h = this.portal.horde;
+    const isBoss = !this.bossDefeated && this.kills >= h.minions;
+    const lvl = h.level + (this.bossDefeated ? Math.floor(this.lootKills / 4) : 0);
+    const max = isBoss ? Math.round(h.monsterHp(lvl) * h.bossMult) : h.monsterHp(lvl);
+    const look = isBoss ? { ...this.portal.boss, scale: 1 } : h.minion(this.kills + this.lootKills, lvl);
+    this.enemy = { boss: isBoss, level: lvl, name: isBoss ? this.portal.boss.name : look.name, look };
+    this.bossMax = max;
+    this.bossHp = max;
+    this._deadT = 0;
+    if (isBoss) { this.showBanner('¡APARECIÓ EL JEFE!', this.portal.boss.name, '#ff4d6d', 1600); say('Apareció el jefe'); }
+  }
+
+  onEnemyDown() {
+    const h = this.portal.horde;
+    if (!h) return this.finish('win');
+    const now = performance.now();
+    if (this.enemy.boss) {
+      this.bossDefeated = true;
+      sfx.win();
+      if (!h.endless) return this.finish('win');
+      this.showBanner('¡JEFE DERROTADO!', 'Saqueo: seguí pegando para ganar más botín', '#ffe066', 2200);
+      say('Jefe derrotado. A saquear');
+    } else {
+      if (this.bossDefeated) this.lootKills += 1; else this.kills += 1;
+      this.floaters.push({ x: this.canvas.width / 2, y: this.canvas.height * 0.25, text: this.bossDefeated ? '+💰' : `${this.kills}/${h.minions}`, t: now, color: '#ffe066', big: true });
+    }
+    this.burstParticles(this.canvas.width / 2, this.canvas.height * 0.42, 50, '#ffe066');
+    this.spawnEnemy();
+  }
+
+  // Daño que recibís (en % de vida), ajustado por nivel del monstruo, armadura y habilidades.
+  takeDamage(raw) {
+    const dmg = Math.max(1, Math.round(raw * this.taken));
+    this.hp = Math.max(0, this.hp - dmg);
+    if (this.hp <= 0 && this.combat?.secondWind && !this.secondWindUsed) {
+      this.secondWindUsed = true;
+      this.hp = Math.round(100 * this.combat.secondWind);
+      setTimeout(() => this.showBanner('❤️‍🔥 SEGUNDO ALIENTO', 'Volviste a pararte', '#5fffb0', 1500), 1100);
+    }
+    return dmg;
   }
 
   setGuard(on) {
@@ -85,6 +184,7 @@ export class Fight {
     const now = performance.now();
     this.ducking = true;
     this.lastDuckT = now;
+    if (!this.attack) { this.duckTimes.push(now); this.tryFury(now); }
     if (this.phase === 'round' || this.phase === 'rest') this.stats.squats += 1;
   }
 
@@ -101,16 +201,19 @@ export class Fight {
     while (this.punchTimes.length && now - this.punchTimes[0] > 2000) this.punchTimes.shift();
     if (this.punchTimes.length >= 3) this.stats.bestPps = Math.max(this.stats.bestPps, this.punchTimes.length / 2);
 
-    const m = this.mods;
-    let dmg = 10 * (1 + 0.04 * (m.fuerzaLvl - 1)) * m.dmgMult;
-    dmg *= 1 + Math.min(1, Math.floor(this.combo / 10) * 0.1);
-    if (speed > 3.5) dmg *= 1 + 0.03 * m.velocidadLvl;
+    const c = this.combat;
+    let dmg = c.atk;
+    dmg *= 1 + Math.min(c.comboCap, Math.floor(this.combo / 10) * 0.1);
+    if (speed > 3.5) dmg *= 1 + 0.01 * c.levels.velocidad;
+    if (now < this.furyUntil) dmg *= c.fury.mult;
+    let charged = false;
+    if (this.charged) { this.charged = false; charged = true; dmg *= c.charge.mult; this.chargeReadyAt = now + c.charge.cd * (1 - (c.cooldown || 0)); }
     const inBurst = this.burst && now < this.burst.end;
     if (inBurst) { dmg *= 2; this.burst.count += 1; }
     const counter = now < this.counterUntil;
-    if (counter) dmg *= 1.5;
-    const crit = Math.random() < 0.06 + 0.005 * m.velocidadLvl;
-    if (crit) dmg *= 2;
+    if (counter) dmg *= c.counterMult;
+    const crit = Math.random() < c.critChance;
+    if (crit) dmg *= c.critMult;
     const mod = this.punchMod?.(now); // los modos especiales pueden cambiar el daño (p. ej. guardia del rival)
     if (mod) dmg *= mod.mult;
     dmg = Math.round(dmg);
@@ -124,9 +227,10 @@ export class Fight {
     const hy = H * (0.38 + (Math.random() - 0.5) * 0.15);
     this.fists.push({ side, t: now, x: hx, y: hy });
     this.burstParticles(hx, hy, crit ? 40 : 18, crit ? '#ffffff' : '#7fd8ff');
-    this.floaters.push({ x: hx, y: hy - 20, text: (mod?.label ? mod.label + ' ' : '') + (crit ? '¡CRÍTICO! ' : '') + dmg, t: now, color: mod?.color || (crit ? '#ffe066' : counter ? '#5fffb0' : '#ffffff'), big: crit || mod?.big });
-    sfx.hit(crit);
-    if (this.bossHp <= 0) this.finish('win');
+    this.floaters.push({ x: hx, y: hy - 20, text: (mod?.label ? mod.label + ' ' : '') + (charged ? '💥 ' : '') + (crit ? '¡CRÍTICO! ' : '') + fmtDmg(dmg), t: now, color: mod?.color || (crit ? '#ffe066' : counter ? '#5fffb0' : '#ffffff'), big: crit || mod?.big });
+    sfx.hit(crit || charged);
+    if (charged) this.shake = 26;
+    if (this.bossHp <= 0) this.onEnemyDown();
   }
 
   // ---------- Fases ----------
@@ -185,7 +289,7 @@ export class Fight {
       if (!this.attack && !inBurst && now >= this.nextAttackAt && left > 3000) this.spawnAttack(now);
       if (this.attack && now >= this.attack.impact) this.resolveAttack(now);
       if (left <= 0) {
-        if (this.round >= this.settings.rounds) this.finish(this.bossHp <= 0 ? 'win' : 'escape');
+        if (this.round >= this.settings.rounds) this.finish(this.portal.horde ? (this.bossDefeated ? 'win' : 'escape') : this.bossHp <= 0 ? 'win' : 'escape');
         else this.startPhase('rest', this.settings.restSec * 1000);
       }
     } else if (this.phase === 'rest') {
@@ -217,11 +321,11 @@ export class Fight {
     if (a.type === 'guard') ok = this.guardNow && now - this.guardSince > 150;
     if (ok) {
       if (a.type === 'duck') { this.stats.dodges += 1; sfx.dodge(); } else { this.stats.blocks += 1; sfx.block(); }
-      this.counterUntil = now + 3000;
-      this.showBanner(a.type === 'duck' ? '¡ESQUIVA!' : '¡BLOQUEO!', 'Contraataque: daño x1,5 por 3 segundos', '#5fffb0', 1200);
+      this.counterUntil = now + (this.combat?.counterMs || 3000);
+      this.showBanner(a.type === 'duck' ? '¡ESQUIVA!' : '¡BLOQUEO!', `Contraataque: daño x${(this.combat?.counterMult || 1.5).toFixed(1).replace('.', ',')}`, '#5fffb0', 1200);
     } else {
-      const dmg = Math.round(14 * this.portal.tier.mult + this.round * 2);
-      this.hp = Math.max(0, this.hp - dmg);
+      const raw = (this.enemy && !this.enemy.boss ? 9 : 14) * (this.portal.tier.mult || 1) + this.round * 2;
+      const dmg = this.takeDamage(raw);
       this.stats.hitsTaken += 1;
       this.combo = 0;
       this.redFlash = 1;
@@ -252,8 +356,11 @@ export class Fight {
     return {
       result: this.result,
       portal: this.portal,
-      bossLeft: this.bossHp,
+      bossLeft: this.portal.horde ? (this.bossDefeated ? 0 : this.bossHp) : this.bossHp,
       bossMax: this.bossMax,
+      kills: this.kills,
+      lootKills: this.lootKills,
+      bossDefeated: this.portal.horde ? this.bossDefeated : this.result === 'win',
       rounds: this.round,
       ...this.stats,
     };
@@ -515,12 +622,12 @@ export class Fight {
 
   drawBoss(now, W, H) {
     const { ctx } = this;
-    const b = this.portal.boss;
+    const b = this.enemy?.look || this.portal.boss;
     const hue = b.hue;
     const cx = W / 2;
     const charging = !!this.attack;
     const breathe = Math.sin(now / 700) * H * 0.008;
-    const s = Math.min(W, H * 0.75) * 0.0028; // escala
+    const s = Math.min(W, H * 0.75) * 0.0028 * (b.scale || 1); // escala
     const cy = H * 0.42 + breathe - (charging ? H * 0.02 : 0);
     const dead = this.bossHp <= 0;
     const img = b.shape !== 'swarm' && artImage('jefes', b.name);

@@ -8,7 +8,9 @@ import { BoxingFight, rivalFor, rivalName } from './boxing.js';
 import { bossHp } from './content.js';
 import { sfx, unlock, configure as configureAudio, vibrate } from './audio.js';
 import * as music from './music.js';
-import { framingHint, isGuard } from './detectors.js';
+import { framingHint, isGuard, RepCounter, CAMERA_EXERCISES } from './detectors.js';
+import * as P from './progression.js';
+import { renderHunter } from './hunter.js';
 import { artUrl } from './art.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -16,6 +18,11 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 let st = S.load();
 if (!st.base) st.base = Base.newBase();
+st.skills ||= {};
+st.gear ||= { items: [], equipped: {} };
+st.tower ||= { floor: 1, best: 0, day: '', tries: 0 };
+st.days ||= {};
+Base.migrate(st.base);
 st.ring ||= { level: 0, day: '', wins: 0, losses: 0 };
 Base.tick(st.base);
 S.save();
@@ -54,6 +61,99 @@ function checkMission() {
     sfx.coin();
     toast(`✅ Misión diaria cumplida: +${m.reward} 💎`, 3000);
   }
+}
+
+// Resumen del día para el gráfico de progreso.
+function logDay(add) {
+  const k = S.dayKey();
+  const d = (st.days[k] ||= { p: 0, dmg: 0, sq: 0, v: 0, sets: 0, min: 0, lvl: 0 });
+  d.p += add.p || 0;
+  d.dmg += add.dmg || 0;
+  d.sq += add.sq || 0;
+  d.sets += add.sets || 0;
+  d.min += add.min || 0;
+  d.v = Math.max(d.v, add.v || 0);
+  d.lvl = P.hunterLevel(st);
+  const keys = Object.keys(st.days).sort();
+  while (keys.length > 120) delete st.days[keys.shift()];
+}
+
+// Sube los stats aplicando el bonus del laboratorio. Avisa si subiste de nivel o de rango.
+function addStats(gain) {
+  const before = P.statLevels(st);
+  const rankBefore = P.hunterRank(st).label;
+  const mult = Base.xpBonus(st.base);
+  const real = {};
+  for (const k of Object.keys(gain)) { real[k] = Math.round(gain[k] * mult); st.stats[k] += real[k]; }
+  const after = P.statLevels(st);
+  const ups = Object.keys(after).filter((k) => after[k] > before[k]).map((k) => `${{ fuerza: '💪 Fuerza', resistencia: '🛡️ Resistencia', velocidad: '⚡ Velocidad' }[k]} nivel ${after[k]}`);
+  const rankAfter = P.hunterRank(st).label;
+  return { real, ups, rankUp: rankAfter !== rankBefore ? rankAfter : null };
+}
+
+function combatFor() {
+  Base.migrate(st.base);
+  return P.combatStats(st, Base.damageBonus(st.base));
+}
+
+// Botín de monstruos: objetos que caen al matar.
+function rollDrops(sum, combat) {
+  const lvl = sum.portal.level || Math.round(P.hunterLevel(st));
+  const boost = (sum.portal.tier?.offset || 0) > 2 ? 0.3 : 0;
+  const drops = [];
+  const chance = 0.04 * (1 + combat.loot);
+  for (let i = 0; i < (sum.kills || 0); i++) if (Math.random() < chance) drops.push(P.makeItem(lvl, boost));
+  for (let i = 0; i < (sum.lootKills || 0); i++) if (Math.random() < chance * 2) drops.push(P.makeItem(lvl + 1, boost));
+  if (sum.bossDefeated) drops.push(P.makeItem(lvl, boost + (sum.portal.kind === 'tower' && sum.portal.floor?.guardian ? 0.8 : 0.2)));
+  return drops;
+}
+
+function addItems(items) {
+  st.gear.items.push(...items);
+  // Inventario de 40: si se llena, lo más flojo se desarma solo.
+  while (st.gear.items.length > 40) {
+    const eq = new Set(Object.values(st.gear.equipped));
+    const cand = st.gear.items.filter((x) => !eq.has(x.id)).sort((a, b) => a.rarity - b.rarity || a.level - b.level)[0];
+    if (!cand) break;
+    st.base.res.piezas += P.salvageValue(cand);
+    st.gear.items = st.gear.items.filter((x) => x !== cand);
+  }
+}
+
+// ---------- Torre del Abismo ----------
+function towerCard() {
+  const f = P.towerFloor(st.tower.floor);
+  const tries = P.towerTriesLeft(st);
+  const rk = P.rankFor(f.level);
+  const myLvl = P.hunterLevel(st);
+  const diff = f.level - myLvl;
+  const warn = diff > 6 ? '<span class="pill" style="border-color:var(--red);color:var(--red)">Muy peligroso</span>' : diff > 2 ? '<span class="pill gold">Difícil</span>' : '<span class="pill green">Parejo</span>';
+  return `<div class="panel tower">
+    <div class="row"><h3 style="margin:0">🗼 Torre del Abismo</h3>${warn}</div>
+    <div style="margin-top:6px"><b>Piso ${f.n}</b> · ${esc(f.arc)}</div>
+    <div class="small muted">${f.guardian ? '👑 Guardián: ' : 'Jefe: '}${esc(f.boss.name)} · Nivel ${f.level} (rango ${rk.label}) · ${f.minions} monstruos antes</div>
+    ${f.story ? `<p class="small story">“${esc(f.story)}”</p>` : ''}
+    <div class="small muted">Récord: piso ${Math.max(st.tower.best, 0) || '—'} · Intentos hoy: ${tries}/${P.TOWER_TRIES_PER_DAY} · No gasta energía</div>
+    ${tries > 0 ? '<button class="btn primary" data-tower>Subir al piso ' + f.n + '</button>' : `<div class="small" style="margin-top:8px">Sin intentos hasta mañana.</div>`}
+  </div>`;
+}
+
+function towerPortal() {
+  const f = P.towerFloor(st.tower.floor);
+  return {
+    kind: 'tower',
+    floor: f,
+    level: f.level,
+    boss: { ...f.boss, scale: 1 },
+    tier: { id: 'tower', label: `Torre · Piso ${f.n}`, mult: 1, reward: 1.5, color: '#7df9ff' },
+    hp: P.monsterHp(f.level) * (f.guardian ? 20 : 12),
+    horde: { level: f.level, minions: f.minions, bossMult: f.guardian ? 20 : 12, endless: false, monsterHp: P.monsterHp, minion: (i, lvl) => P.minionFor('t' + f.n + '-' + i, lvl) },
+  };
+}
+
+function openTowerSetup() {
+  if (P.towerTriesLeft(st) <= 0) return toast('No te quedan intentos en la torre hoy.');
+  showSetup(towerPortal());
 }
 
 // ---------- Oleadas ----------
@@ -159,14 +259,23 @@ function showTab(name) {
 
 function render() {
   S.rollDay();
+  st.base.powerScale = 1.06 ** (P.hunterLevel(st) - 1);
   Base.tick(st.base);
-  ({ inicio: renderHome, fuerza: renderStrength, base: renderBase, liga: renderLeague, ajustes: renderSettings })[currentTab]();
+  ({ inicio: renderHome, cazador: renderHunterTab, fuerza: renderStrength, base: renderBase, liga: renderLeague, ajustes: renderSettings })[currentTab]();
+}
+
+function renderHunterTab() {
+  renderHunter($('#tab-cazador'), {
+    st, save: S.save, toast, render: () => renderHunterTab(), unlock, sfx,
+    combat: combatFor(), base: st.base, Base, esc, fmt: S.fmt,
+  });
 }
 
 // ---------- Inicio ----------
 function renderHome() {
-  const rank = S.rankOf(st.xp);
-  const next = S.nextRank(st.xp);
+  const rank = P.hunterRank(st);
+  const hl = P.hunterLevel(st);
+  const nextRank = P.rankFor(rank.to);
   const left = S.energyLeft();
   const portals = todaysPortals(st);
   const m = todaysMission();
@@ -185,15 +294,18 @@ function renderHome() {
     <div class="header">
       <div>
         <div class="logo">PORTALES</div>
-        <div class="hunter-name">${esc(st.name)} · ${S.fmt(st.xp)} XP</div>
+        <div class="hunter-name">${esc(st.name)} · Nivel ${hl.toFixed(1).replace('.', ',')}</div>
       </div>
-      <div class="rank-badge" style="--rc:${rank.color}">${rank.id}</div>
+      <div class="rank-badge ${rank.short.length > 2 ? 'long' : ''}" style="--rc:${rank.color}" data-go="cazador">${rank.short}</div>
     </div>
 
     <div class="panel">
-      <div class="row small"><span>Cazador rango ${rank.id}</span><span class="muted">${next ? `${S.fmt(next.xp - st.xp)} XP para rango ${next.id}` : 'Rango máximo'}</span></div>
-      <div class="bar gold" style="margin-top:6px"><i style="width:${next ? ((st.xp - rank.xp) / (next.xp - rank.xp) * 100).toFixed(1) : 100}%"></i></div>
+      <div class="row small"><span>Cazador rango <b>${rank.label}</b></span><span class="muted">Siguiente: ${nextRank.label} (nivel ${rank.to})</span></div>
+      <div class="bar gold" style="margin-top:6px"><i style="width:${Math.min(100, ((hl - rank.from) / (rank.to - rank.from)) * 100).toFixed(1)}%"></i></div>
+      <div class="small muted" style="margin-top:4px">Tu nivel es el promedio de Fuerza, Resistencia y Velocidad.</div>
     </div>
+
+    ${P.skillPoints(st).free > 0 ? `<div class="panel" data-go="cazador" role="button" style="border-color:var(--gold)"><div class="row"><span>✨ Tenés <b>${P.skillPoints(st).free}</b> punto${P.skillPoints(st).free > 1 ? 's' : ''} de habilidad para usar</span><span class="pill gold">Ver</span></div></div>` : ''}
 
     ${raidCard()}
 
@@ -225,13 +337,15 @@ function renderHome() {
       const art = artUrl('jefes', p.boss.name);
       return `<button class="portal" data-portal="${i}" style="--pc:${p.tier.color}" ${done || left <= 0 ? 'disabled' : ''}>
         <div class="orb${art ? ' art' : ''}"${art ? ` style="background-image:url(${art})"` : ''}></div>
-        <div><b>${esc(p.boss.name)}</b><small>${p.tier.label} · ${S.fmt(p.hp)} de vida</small></div>
+        <div><b>${esc(p.boss.name)}</b><small>${p.tier.label} · Nivel ${p.level} (${p.rank.label}) · 10 monstruos y el jefe</small></div>
         <span class="go">${done ? '✔' : left <= 0 ? '🔒' : 'ENTRAR'}</span>
       </button>`;
     }).join('')}
 
-    <div class="panel" style="margin-top:4px">
-      <h3>Estadísticas</h3>
+    ${towerCard()}
+
+    <div class="panel" style="margin-top:4px" data-go="cazador" role="button">
+      <h3>Estadísticas · tocá para ver equipo y habilidades</h3>
       ${statRow('fuerza', 'FUERZA', '💪')}
       ${statRow('resistencia', 'RESISTENCIA', '🛡️')}
       ${statRow('velocidad', 'VELOCIDAD', '⚡')}
@@ -254,6 +368,7 @@ function renderHome() {
   document.querySelectorAll('[data-portal]').forEach((b) => b.addEventListener('click', () => { unlock(); openSetup(Number(b.dataset.portal)); }));
   bindRaidCard();
   document.querySelectorAll('[data-ring]').forEach((b) => b.addEventListener('click', () => { unlock(); openRingSetup(); }));
+  document.querySelectorAll('[data-tower]').forEach((b) => b.addEventListener('click', () => { unlock(); openTowerSetup(); }));
   document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.go)));
 }
 
@@ -273,7 +388,9 @@ function showSetup(portal) {
   pendingPortal = portal;
   $('#setup').classList.remove('hidden');
   $('#setup-title').textContent = pendingPortal.boss.name;
-  $('#setup-boss').textContent = `${pendingPortal.tier.label} · ${S.fmt(pendingPortal.hp)} de vida · ${fightSettings(pendingPortal).rounds} rondas de ${st.settings.roundSec} s`;
+  const lvlTxt = pendingPortal.level ? `Nivel ${pendingPortal.level} · ` : '';
+  const hpTxt = pendingPortal.horde ? `${pendingPortal.horde.minions} monstruos y el jefe` : `${S.fmt(pendingPortal.hp)} de vida`;
+  $('#setup-boss').textContent = `${pendingPortal.tier.label} · ${lvlTxt}${hpTxt} · ${fightSettings(pendingPortal).rounds} rondas de ${st.settings.roundSec} s`;
   $('#setup-status').textContent = '';
   $('#btn-start').classList.add('hidden');
   $('#btn-cam').classList.toggle('hidden', !!tracker?.running);
@@ -383,6 +500,10 @@ function startFight(testMode) {
   const portal = pendingPortal;
   if (!portal.kind) st.energy.used += 1;
   if (portal.kind === 'ring') st.ring.day = S.dayKey();
+  if (portal.kind === 'tower') {
+    if (st.tower.day !== S.dayKey()) { st.tower.day = S.dayKey(); st.tower.tries = 0; }
+    st.tower.tries += 1;
+  }
   S.save();
   $('#setup').classList.add('hidden');
   $('#fight').classList.remove('hidden');
@@ -414,10 +535,12 @@ function startFight(testMode) {
   }
   musicPreview = false;
   const FightClass = portal.kind === 'ring' ? BoxingFight : Fight;
+  const combat = combatFor();
   fight = new FightClass({
     portal,
     settings: fightSettings(portal),
-    mods: { dmgMult: Base.damageBonus(st.base), fuerzaLvl: lv('fuerza'), velocidadLvl: lv('velocidad') },
+    combat,
+    taken: P.damageTakenFactor(portal.level || Math.round(P.hunterLevel(st)), combat),
     canvas: $('#arena'),
     hud: { update: updateHud, onRest: showRest },
     onEnd: endFight,
@@ -437,11 +560,21 @@ function startFight(testMode) {
 
 // Las defensas son más cortas: como máximo 2 rondas.
 function fightSettings(portal) {
-  return portal.kind === 'raid' ? { ...st.settings, rounds: Math.min(2, st.settings.rounds) } : st.settings;
+  return portal.kind === 'raid' || portal.kind === 'tower' ? { ...st.settings, rounds: Math.min(2, st.settings.rounds) } : st.settings;
 }
 
 function updateHud(f, now) {
   music.setMood(fightMood(f, now));
+  const en = f.enemy;
+  const name = en ? `${en.name} · Nv ${en.level}${en.boss ? ' 👑' : ''}` : f.portal.boss.name;
+  if ($('#hud-boss').textContent !== name) $('#hud-boss').textContent = name;
+  const h = f.portal.horde;
+  $('#hud-wave').textContent = !h ? '' : f.bossDefeated ? `Saqueo · ${f.lootKills} extra` : en?.boss ? 'JEFE' : `Monstruo ${f.kills + 1}/${h.minions}`;
+  const sk = f.skillState?.(now) || {};
+  $('#hud-skills').innerHTML = [
+    sk.charge != null ? `<button data-skill="charge" class="${sk.charge === 'lista' ? 'on' : sk.charge === 'disponible' ? 'ready' : ''}">💥<small>${typeof sk.charge === 'number' ? sk.charge + 's' : sk.charge === 'lista' ? '¡YA!' : 'guardia'}</small></button>` : '',
+    sk.fury != null ? `<button data-skill="fury" class="${sk.fury === 'activa' ? 'on' : sk.fury === 'disponible' ? 'ready' : ''}">🔥<small>${typeof sk.fury === 'number' ? sk.fury + 's' : sk.fury === 'activa' ? 'activa' : '2 sent.'}</small></button>` : '',
+  ].join('');
   $('#hud-boss-bar').style.width = `${(f.bossHp / f.bossMax) * 100}%`;
   $('#hud-boss-hp').textContent = `${S.fmt(f.bossHp)} / ${S.fmt(f.bossMax)}`;
   $('#hud-hp').style.width = `${f.hp}%`;
@@ -473,6 +606,11 @@ $('#btn-quit').addEventListener('click', () => {
   if (confirm('¿Salir de la pelea? Vas a perder el portal y no ganás recompensas.')) fight.finish('quit');
 });
 
+$('#hud-skills').addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('[data-skill]');
+  if (b && fight && (st.settings.testMode || !tracker?.running)) fight.input(b.dataset.skill);
+});
+
 // Botones y teclado del modo prueba
 document.querySelectorAll('#test-pad button').forEach((b) => b.addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -486,6 +624,8 @@ window.addEventListener('keydown', (e) => {
   if (k === 'k' || k === 'arrowright') fight.input('punch', 'right');
   if (k === 's' || k === 'arrowdown') fight.input('duck');
   if (k === 'g' || k === 'arrowup') fight.input('guard');
+  if (k === 'c') fight.input('charge');
+  if (k === 'f') fight.input('fury');
   if (k === 'a') fight.input('lean', 'left');
   if (k === 'd') fight.input('lean', 'right');
 });
@@ -518,17 +658,32 @@ function endFight(sum) {
     Base.tick(st.base);
     raidLoot = Base.damageRaid(st.base, sum.damage);
   }
-  const xp = Math.round(sum.damage / 8 + (win ? 150 * tier.reward : 0));
-  const cristales = isRaid ? Math.round(sum.punches / 40) : Math.round((win ? 14 : 4) * tier.reward + sum.punches / 40);
-  const chatarra = Math.round(sum.punches * 0.6 + sum.squats * 3);
+  const combat = combatFor();
+  const isTower = sum.portal.kind === 'tower';
+  const lootMult = 1 + combat.loot;
+  let cristales = isRaid ? Math.round(sum.punches / 40) : Math.round(((win ? 14 : 4) * tier.reward + sum.punches / 40) * (isTower ? 0.5 : 1));
+  const chatarra = Math.round((sum.punches * 0.6 + sum.squats * 3 + (sum.kills || 0) * 4 + (sum.lootKills || 0) * 10) * lootMult);
+  let towerLine = '';
+  if (isTower && win) {
+    const f = sum.portal.floor;
+    cristales += f.reward.cristales;
+    st.tower.best = Math.max(st.tower.best, f.n);
+    st.tower.floor = f.n + 1;
+    const nf = P.towerFloor(st.tower.floor);
+    towerLine = `<div class="record">🗼 ¡Piso ${f.n} superado! Siguiente: piso ${nf.n}${nf.guardian ? ' (Guardián)' : ''}, nivel ${nf.level}.</div>`;
+  } else if (isTower) {
+    towerLine = '<div class="record" style="color:var(--muted)">🗼 La torre te escupió afuera. Entrená para subir tus stats y volvé a intentarlo.</div>';
+  }
+  const drops = rollDrops(sum, combat);
+  addItems(drops);
   const gain = {
     resistencia: Math.round(sum.punches * 0.4 + sum.activeSec * 0.5),
     velocidad: Math.round(sum.burstPps * 25 + sum.bestPps * 10 + sum.maxCombo * 0.6),
     fuerza: Math.round(sum.squats * 3 + sum.dodges * 2 + sum.blocks),
   };
 
-  st.xp += xp;
-  for (const k of Object.keys(gain)) st.stats[k] += gain[k];
+  const up = addStats(gain);
+  Object.assign(gain, up.real);
   st.base.res.cristales += cristales;
   st.base.res.chatarra += chatarra;
   Base.boost(st.base, 2);
@@ -543,6 +698,7 @@ function endFight(sum) {
   if (win) r.bossesDefeated += 1;
 
   if (win && !sum.portal.kind) cleared().push(sum.portal.index);
+  logDay({ p: sum.punches, dmg: sum.damage, sq: sum.squats, v: sum.burstPps, min: (sum.activeSec || 0) / 60 });
   const isRing = sum.portal.kind === 'ring';
   let ringLine = '';
   if (isRing) {
@@ -585,6 +741,8 @@ function endFight(sum) {
     ? ({ win: sum.decision ? '¡GANASTE POR PUNTOS!' : '¡NOCAUT!', escape: 'PERDISTE POR PUNTOS', lose: 'TE NOQUEARON' }[sum.result])
     : isRaid
     ? ({ win: '¡BASE DEFENDIDA!', escape: 'LA OLEADA SIGUE', lose: 'TE REPLEGASTE' }[sum.result])
+    : isTower
+    ? ({ win: '¡PISO SUPERADO!', escape: 'SE ACABÓ EL TIEMPO', lose: 'CAÍSTE EN LA TORRE' }[sum.result])
     : ({ win: '¡VICTORIA!', escape: 'EL JEFE ESCAPÓ', lose: 'CAÍSTE' }[sum.result]);
   const raidLine = !isRaid ? '' : raidLoot
     ? `<div class="record">🏆 Botín de la oleada: ${Object.entries(raidLoot).map(([k, v]) => `${Base.RES[k].icon} ${S.fmt(v)}`).join(' · ')}</div>`
@@ -596,6 +754,10 @@ function endFight(sum) {
     <div class="result-sub">${esc(sum.portal.boss.name)} · ${pct}% de daño</div>
     ${raidLine}
     ${ringLine}
+    ${towerLine}
+    ${up.rankUp ? `<div class="record" style="font-size:20px">⬆️ ¡Subiste a rango ${esc(up.rankUp)}!</div>` : ''}
+    ${up.ups.map((x) => `<div class="record">✨ ${esc(x)}</div>`).join('')}
+    ${sum.portal.horde ? `<div class="result-sub">Monstruos derrotados: ${sum.kills + (sum.lootKills || 0)}${sum.bossDefeated ? ' + el jefe' : ''}</div>` : ''}
     ${records.map((x) => `<div class="record">🏅 ¡Nuevo récord! ${esc(x)}</div>`).join('')}
     <div class="kv">
       <div><small>Golpes</small><b>${sum.punches}</b></div>
@@ -608,13 +770,13 @@ function endFight(sum) {
       <div><small>Golpes recibidos</small><b>${sum.hitsTaken}</b></div>
     </div>
     <div class="rewards">
-      <span class="pill gold">+${S.fmt(xp)} XP</span>
       <span class="pill">+${cristales} 💎</span>
       <span class="pill">+${chatarra} 🔩</span>
       <span class="pill green">💪 +${gain.fuerza}</span>
       <span class="pill green">🛡️ +${gain.resistencia}</span>
       <span class="pill green">⚡ +${gain.velocidad}</span>
     </div>
+    ${drops.length ? `<div class="drops"><h3>Botín</h3>${drops.map((it) => `<div class="drop" style="--rc:${P.RARITIES[it.rarity].color}">${P.SLOTS[it.slot].icon} <b>${esc(P.itemName(it))}</b> <small>${P.RARITIES[it.rarity].name} · Nv ${it.level}</small></div>`).join('')}<div class="small muted">Equipalo en la pestaña Cazador.</div></div>` : ''}
     <p class="muted small" style="text-align:center">${isRaid && !raidLoot ? 'La base sigue sin producir hasta que frenes la oleada.' : 'Tu base produce el doble durante 2 horas.'}</p>
     <button class="btn primary" id="btn-results-ok">Continuar</button>
   `;
@@ -644,7 +806,8 @@ function renderStrength() {
           <div class="row"><b>${esc(e.name)}</b><span class="pill">${e.target} ${e.unit === 'seg' ? 'seg' : 'reps'}</span></div>
           <p>${esc(e.tip)}</p>
           <div class="sets">${Array.from({ length: e.sets }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}
-            <button class="btn ${n >= e.sets ? 'ghost' : 'primary'}" data-set="${e.id}" ${n >= e.sets ? 'disabled' : ''}>${n >= e.sets ? 'Listo' : 'Serie hecha'}</button>
+            ${n < e.sets && CAMERA_EXERCISES[e.id] ? `<button class="btn primary" data-cam="${e.id}">📷 Contar</button>` : ''}
+            <button class="btn ${n >= e.sets ? 'ghost' : CAMERA_EXERCISES[e.id] ? '' : 'primary'}" data-set="${e.id}" ${n >= e.sets ? 'disabled' : ''}>${n >= e.sets ? 'Listo' : 'Serie hecha'}</button>
           </div>
         </div>`;
       }).join('')}
@@ -653,20 +816,25 @@ function renderStrength() {
       <div class="row"><span>${finished ? '¡Misión de fuerza completa!' : `${done.length} de ${total} series`}</span><span class="pill ${st.strength.claimed ? 'green' : 'gold'}">${st.strength.claimed ? 'Cobrado' : '+15 💎 +40 🔩'}</span></div>
       <div class="bar green" style="margin-top:8px"><i style="width:${(done.length / total) * 100}%"></i></div>
     </div>
-    <p class="small muted">Cada serie suma XP de FUERZA. Si una serie te sale muy fácil, el nivel sube y las repeticiones crecen solas.</p>
+    <p class="small muted">Cada serie suma XP de FUERZA. Con 📷 la cámara cuenta tus repeticiones y la serie vale un 50% más.</p>
   `;
-  document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => {
-    unlock();
-    const id = b.dataset.set;
+  document.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => { unlock(); openRepCam(plan.find((e) => e.id === b.dataset.cam), plan); }));
+  document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => { unlock(); completeSet(plan, b.dataset.set, false); }));
+}
+
+function completeSet(plan, id, verified) {
+  const total = plan.reduce((a, e) => a + e.sets, 0);
+  {
     st.strength.done.push(id);
-    st.stats.fuerza += 8;
-    st.xp += 10;
+    const up = addStats({ fuerza: verified ? 12 : 8 });
+    logDay({ sets: 1 });
+    if (up.ups.length) setTimeout(() => toast('✨ ' + up.ups.join(' · '), 2500), 400);
     S.markTrained();
     sfx.coin();
     const allDone = st.strength.done.length >= total;
     if (allDone && !st.strength.claimed) {
       st.strength.claimed = true;
-      st.stats.fuerza += 40;
+      addStats({ fuerza: 40 });
       st.base.res.cristales += 15;
       st.base.res.chatarra += 40;
       Base.boost(st.base, 1);
@@ -680,8 +848,85 @@ function renderStrength() {
     S.save();
     renderStrength();
     if (!allDone) startSetRest(plan, id);
-  }));
+  }
 }
+
+// ---------- Contar repeticiones con la cámara ----------
+let repCounter = null;
+let repState = null;
+async function openRepCam(ex, plan) {
+  const cfg = CAMERA_EXERCISES[ex.id];
+  const hold = !!cfg.hold;
+  repState = { ex, plan, done: false };
+  $('#rep-title').textContent = ex.name;
+  $('#rep-place').textContent = cfg.place;
+  $('#rep-goal').textContent = hold ? `Objetivo: ${ex.target} segundos` : `Objetivo: ${ex.target} repeticiones`;
+  $('#rep-count').textContent = '0';
+  $('#rep-status').textContent = '';
+  $('#rep-cam').classList.remove('hidden');
+  $('#rep-wrap').prepend($('#video'));
+  try {
+    const Pm = await getPose();
+    tracker = tracker || new Pm.Tracker($('#video'));
+    if (!tracker.running) await tracker.start((m) => { $('#rep-status').textContent = m; });
+    $('#rep-status').textContent = 'Ponete en posición';
+  } catch (e) {
+    $('#rep-status').textContent = `No se pudo usar la cámara: ${e.message || e}. Podés marcar la serie a mano.`;
+    return;
+  }
+  const v = $('#video');
+  repCounter = new RepCounter(ex.id, (v.videoWidth || 4) / (v.videoHeight || 3));
+  const canvas = $('#rep-skeleton');
+  const ctx2 = canvas.getContext('2d');
+  tracker.onFrame = (f) => {
+    const r = canvas.getBoundingClientRect();
+    if (canvas.width !== Math.round(r.width)) { canvas.width = Math.round(r.width); canvas.height = Math.round(r.height); }
+    poseMod.drawSkeleton(ctx2, f.img, canvas.width, canvas.height);
+    if (!repState || repState.done) return;
+    const ev = repCounter.update(f.img, f.t);
+    const ang = repCounter.angle;
+    if (hold) {
+      const secs = Math.floor(repCounter.holdMs / 1000);
+      $('#rep-count').textContent = String(secs);
+      $('#rep-status').textContent = ang === null ? 'No te veo bien: revisá dónde está el celu' : repCounter.holding ? '¡Bien! Aguantá…' : 'Ponete en posición (el tiempo corre solo cuando la postura es correcta)';
+      if (secs !== repState.lastSec) { repState.lastSec = secs; if (repCounter.holding && secs > 0) sfx.click(); }
+      if (secs >= ex.target) finishRepSet(true);
+    } else {
+      $('#rep-status').textContent = ang === null ? 'No te veo bien: revisá dónde está el celu' : repCounter.state === 'work' ? '¡Abajo! Ahora subí' : `Ángulo ${Math.round(ang)}°`;
+      if (ev?.type === 'rep') {
+        $('#rep-count').textContent = String(ev.reps);
+        sfx.coin();
+        vibrate(40);
+        if (ev.reps >= ex.target) finishRepSet(true);
+      }
+    }
+  };
+}
+
+function finishRepSet(auto) {
+  if (!repState || repState.done) return;
+  repState.done = true;
+  const { ex, plan } = repState;
+  const count = repCounter ? (CAMERA_EXERCISES[ex.id].hold ? Math.floor(repCounter.holdMs / 1000) : repCounter.reps) : 0;
+  const ok = count >= ex.target || (count >= ex.target * 0.6 && !auto);
+  closeRepCam();
+  if (ok) {
+    sfx.win();
+    toast(`✅ ${count} ${CAMERA_EXERCISES[ex.id].hold ? 'segundos' : 'repeticiones'} verificadas`, 2000);
+    completeSet(plan, ex.id, true);
+  } else {
+    toast(`La cámara contó ${count}. Necesitás al menos ${Math.ceil(ex.target * 0.6)} para que cuente la serie.`, 3000);
+  }
+}
+
+function closeRepCam() {
+  $('#rep-cam').classList.add('hidden');
+  if (tracker) tracker.onFrame = () => {};
+  stopCamera();
+  $('.cam-wrap.big').prepend($('#video'));
+}
+$('#btn-rep-done').addEventListener('click', () => finishRepSet(false));
+$('#btn-rep-cancel').addEventListener('click', () => { if (repState) repState.done = true; closeRepCam(); });
 
 function startSetRest(plan, lastId) {
   const ex = plan.find((e) => e.id === lastId);
@@ -707,15 +952,18 @@ function renderBase() {
   const b = st.base;
   const r = Base.rates(b);
   const boostLeft = b.boostUntil - Date.now();
-  const scene = Object.entries(b.lv).filter(([, l]) => l > 0).map(([id], i) => `<span class="bld" style="left:${8 + i * 15}%">${Base.BUILDINGS[id].icon}</span>`).join('')
-    + Array.from({ length: Math.min(4, b.lv.drones) }, (_, i) => `<span class="drone" style="left:${10 + i * 20}%;top:${12 + (i % 2) * 18}px;animation-delay:${i * 1.3}s">🛸</span>`).join('');
+  // Mapa de la base: una casilla por edificio, más grande y brillante cuanto más nivel tiene.
+  const scene = Object.entries(Base.BUILDINGS).map(([id, d]) => {
+    const l = b.lv[id] || 0;
+    return `<div class="tile ${l ? '' : 'empty'}" title="${d.name}"><span style="font-size:${l ? Math.min(34, 20 + l) : 18}px">${l ? d.icon : '·'}</span>${l ? `<i>${l}</i>` : ''}</div>`;
+  }).join('') + Array.from({ length: Math.min(4, b.lv.drones) }, (_, i) => `<span class="drone" style="left:${10 + i * 22}%;top:${6 + (i % 2) * 30}px;animation-delay:${i * 1.3}s">🛸</span>`).join('');
 
   $('#tab-base').innerHTML = `
     <div class="header"><div><div class="logo">BASE</div><div class="hunter-name">Produce sola hasta ${Base.offlineCapHours(b)} h mientras no estás</div></div></div>
     <div class="res-bar">
       ${Object.entries(Base.RES).map(([k, v]) => `<div>${v.icon} ${v.name}<b id="res-${k}">${S.fmt(b.res[k])}</b></div>`).join('')}
     </div>
-    <div class="base-scene">${scene}</div>
+    <div class="base-map">${scene}</div>
     ${raidCard()}
     <div class="panel">
       <div class="row small"><span>🔩 ${(r.chatarra * 60).toFixed(1)}/min · ⚡ ${(r.energia * 60).toFixed(1)}/min${r.piezas ? ` · 🧩 hasta ${(r.piezas * 60).toFixed(1)}/min` : ''}</span></div>
@@ -842,6 +1090,8 @@ function renderSettings() {
       <p class="small">Apoyá el celu a unos 2 metros, a la altura del pecho, y hacé sombra de boxeo. Cada golpe que detecta la cámara le pega al jefe.</p>
       <p class="small">Cuando escuches <b>"Agachate"</b>, hacé una sentadilla. Cuando escuches <b>"Guardia"</b>, subí las dos manos a la cara. Si esquivás o bloqueás, tu daño sube por 3 segundos.</p>
       <p class="small">En el <b>🥊 Ring de sombras</b> peleás contra boxeadores rivales, uno por día. Con la guardia arriba tus golpes pegan poco: esperá a que se abra (dice <b>¡ABIERTO!</b>) o esquivá y contraatacá. Cuando escuches <b>"Izquierda"</b> o <b>"Derecha"</b>, mové la cabeza y el torso para ese lado sin mover los pies; <b>"Abajo"</b> es agacharte y <b>"Guardia"</b> es cubrirte. Si no hay nocaut, deciden los jueces. En la compu: A y D para esquivar.</p>
+      <p class="small">En los <b>portales</b> peleás contra 10 monstruos y después el jefe. Tus stats deciden cuánto pegás y cuánto te pegan: un monstruo de tu nivel es parejo, uno 10 niveles más bajo cae enseguida. Si matás al jefe antes de tiempo, seguí pegando: cada monstruo extra es botín.</p>
+      <p class="small"><b>Habilidades</b>: el Golpe cargado se activa manteniendo la guardia 1,5 s, y la Furia haciendo 2 sentadillas seguidas cuando no te atacan. En la compu: C y F.</p>
       <p class="small">En la <b>Ráfaga</b> tu daño se duplica: golpeá lo más rápido que puedas durante 8 segundos.</p>
       <p class="small">Si la cámara cuenta golpes de más o de menos, ajustá la sensibilidad. En la computadora, el modo prueba usa J/K para golpear, S para agacharte y G para la guardia.</p>
     </div>

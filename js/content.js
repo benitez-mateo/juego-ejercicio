@@ -1,5 +1,6 @@
 // Contenido del juego: jefes, portales del día, misiones y ejercicios de fuerza.
-import { rng, pick, dayKey, rankOf } from './state.js';
+import { rng, pick, dayKey } from './state.js';
+import { portalLevels, rankFor, monsterHp, BOSS_MULT, minionFor } from './progression.js';
 
 export const BOSSES = [
   { name: 'Caballero del Abismo', hue: 275, eye: '#ff3355', shape: 'knight' },
@@ -14,23 +15,29 @@ export const BOSSES = [
   { name: 'Acechador Nocturno', hue: 285, eye: '#ff5ec4', shape: 'beast' },
 ];
 
-const TIERS = [
-  { id: 'normal', label: 'Portal azul', mult: 0.9, reward: 1, color: '#4fb3ff' },
-  { id: 'duro', label: 'Portal violeta', mult: 1.05, reward: 1.35, color: '#a67bff' },
-  { id: 'elite', label: 'Portal rojo', mult: 1.2, reward: 1.8, color: '#ff4d6d' },
-];
-
-// Tres portales distintos cada día.
+// Tres portales distintos cada día, con monstruos de nivel parecido al tuyo (uno más fácil, uno parejo y uno más difícil).
 export function todaysPortals(state) {
   const r = rng('portales-' + dayKey());
   const pool = [...BOSSES];
-  const out = [];
-  for (let i = 0; i < 3; i++) {
-    const idx = Math.floor(r() * pool.length);
-    const boss = pool.splice(idx, 1)[0];
-    out.push({ boss, tier: TIERS[i], hp: bossHp(state, TIERS[i].mult), rank: rankOf(state.xp).id });
-  }
-  return out;
+  return portalLevels(state).map((t) => {
+    const boss = pool.splice(Math.floor(r() * pool.length), 1)[0];
+    const seed = 'p' + dayKey() + boss.name;
+    return {
+      boss,
+      tier: { ...t, mult: 1 },
+      level: t.level,
+      rank: rankFor(t.level),
+      hp: monsterHp(t.level) * BOSS_MULT,
+      horde: {
+        level: t.level,
+        minions: 10,
+        bossMult: BOSS_MULT,
+        endless: true,
+        monsterHp,
+        minion: (i, lvl) => minionFor(seed + i, lvl),
+      },
+    };
+  });
 }
 
 // La vida del jefe se ajusta a tu rendimiento reciente, así siempre es un desafío parejo.
