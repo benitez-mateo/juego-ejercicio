@@ -18,18 +18,22 @@ const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let st = S.load();
-if (!st.base) st.base = Base.newBase();
-st.skills ||= {};
-st.gear ||= { items: [], equipped: {} };
-P.migrateGear(st.gear);
-st.tower ||= { floor: 1, best: 0, day: '', tries: 0 };
-st.days ||= {};
-Base.migrate(st.base);
-st.ring ||= { level: 0, day: '', wins: 0, losses: 0 };
-st.settings.cinematics ??= true; // portal, jefe y subida de rango
-st.settings.intro ??= 'auto'; // auto: completa la primera vez y después corta
-Base.tick(st.base);
-S.save();
+// Completa lo que falte en la partida (partidas viejas o recién borradas).
+function prepareState() {
+  if (!st.base) st.base = Base.newBase();
+  st.skills ||= {};
+  st.gear ||= { items: [], equipped: {} };
+  P.migrateGear(st.gear);
+  st.tower ||= { floor: 1, best: 0, day: '', tries: 0 };
+  st.days ||= {};
+  Base.migrate(st.base);
+  st.ring ||= { level: 0, day: '', wins: 0, losses: 0 };
+  st.settings.cinematics ??= true; // portal, jefe y subida de rango
+  st.settings.intro ??= 'auto'; // auto: completa la primera vez y después corta
+  Base.tick(st.base);
+  S.save();
+}
+prepareState();
 configureAudio({ sound: st.settings.sound, voice: st.settings.voice });
 music.configure({ enabled: st.settings.music, volume: st.settings.musicVol, style: st.settings.musicStyle === 'auto' ? undefined : st.settings.musicStyle });
 
@@ -270,7 +274,7 @@ function render() {
 
 function renderHunterTab() {
   renderHunter($('#tab-cazador'), {
-    st, save: S.save, toast, render: () => renderHunterTab(), unlock, sfx,
+    st, save: S.save, addItems, toast, render: () => renderHunterTab(), unlock, sfx,
     combat: combatFor(), base: st.base, Base, esc, fmt: S.fmt,
   });
 }
@@ -416,6 +420,7 @@ $('#btn-cam').addEventListener('click', async () => {
     const P = await getPose();
     tracker = tracker || new P.Tracker($('#video'));
     await tracker.start((m) => { status.textContent = m; });
+    if (!tracker.running) return; // se cerró la preparación mientras cargaba
     status.textContent = '';
     $('#btn-cam').classList.add('hidden');
     attachSetupPreview();
@@ -896,6 +901,8 @@ async function openRepCam(ex, plan) {
   const cfg = CAMERA_EXERCISES[ex.id];
   const hold = !!cfg.hold;
   repState = { ex, plan, done: false };
+  repCounter = null;
+  if (tracker) tracker.onFrame = () => {};
   $('#rep-title').textContent = ex.name;
   $('#rep-place').textContent = cfg.place;
   $('#rep-goal').textContent = hold ? `Objetivo: ${ex.target} segundos` : `Objetivo: ${ex.target} repeticiones`;
@@ -907,6 +914,7 @@ async function openRepCam(ex, plan) {
     const Pm = await getPose();
     tracker = tracker || new Pm.Tracker($('#video'));
     if (!tracker.running) await tracker.start((m) => { $('#rep-status').textContent = m; });
+    if (!tracker.running || !repState || repState.ex !== ex) return; // se cerró mientras cargaba
     $('#rep-status').textContent = 'Ponete en posición';
   } catch (e) {
     $('#rep-status').textContent = `No se pudo usar la cámara: ${e.message || e}. Podés marcar la serie a mano.`;
@@ -1052,7 +1060,7 @@ function refreshRes() {
     const el = $('#res-' + k);
     if (el) el.textContent = S.fmt(st.base.res[k]);
   }
-  document.querySelectorAll('[data-up]').forEach((btn) => {
+  document.querySelectorAll('#tab-base [data-up]').forEach((btn) => {
     const id = btn.dataset.up;
     btn.disabled = !Base.unlocked(st.base, id) || !Base.canAfford(st.base, Base.costOf(st.base, id));
   });
@@ -1072,7 +1080,7 @@ function renderLeague() {
     <div class="panel" style="padding:6px">
       ${list.map((p, i) => `<div class="league-row ${p.me ? 'me' : ''} ${i < 3 ? 'top' : ''}">
         <div class="pos">${i + 1}</div>
-        <div><span class="rk" style="color:${S.RANKS.find((r) => r.id === p.rank).color}">${p.rank}</span>${esc(p.name)}${p.me ? ' (vos)' : ''}<small>${p.me ? 'tu progreso' : ago(p.lastActive)}</small></div>
+        <div><span class="rk" style="color:${(P.RANK_TABLE.find((r) => r.id === p.rank) || P.RANK_TABLE[0]).color}">${p.rank}</span>${esc(p.name)}${p.me ? ' (vos)' : ''}<small>${p.me ? 'tu progreso' : ago(p.lastActive)}</small></div>
         <div class="sc">${S.fmt(p.score)}</div>
       </div>`).join('')}
     </div>
@@ -1189,8 +1197,7 @@ function renderSettings() {
   $('#btn-reset').addEventListener('click', () => {
     if (!confirm('¿Seguro? Se borra todo tu progreso.')) return;
     st = S.reset();
-    st.base = Base.newBase();
-    S.save();
+    prepareState();
     toast('Progreso borrado');
     showTab('inicio');
   });
@@ -1232,7 +1239,19 @@ async function playOpening(forceFull = false) {
   ensureMusic();
 }
 playOpening();
+// Si el juego queda abierto al cambiar de día o de semana, se actualiza solo.
+let shownDay = S.dayKey();
+function checkNewDay() {
+  if (fight || S.dayKey() === shownDay) return false;
+  shownDay = S.dayKey();
+  S.rollDay();
+  checkWeekReward();
+  S.save();
+  render();
+  return true;
+}
 setInterval(() => {
+  if (checkNewDay()) return;
   if (currentTab === 'inicio' && !fight) {
     const before = st.base.raid?.state;
     Base.tick(st.base);
@@ -1249,5 +1268,5 @@ setInterval(() => {
 }, 1000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) music.stop(); else ensureMusic();
-  if (!document.hidden && !fight) render();
+  if (!document.hidden && !fight && !checkNewDay()) render();
 });

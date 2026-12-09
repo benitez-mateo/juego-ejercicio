@@ -110,7 +110,10 @@ export function rollDay() {
   if (s.today.day !== today) s.today = { day: today, punches: 0, squats: 0, wins: 0, damage: 0, maxCombo: 0, bestPps: 0 };
   const wk = weekKey();
   if (s.week.id !== wk) {
-    s.week = { id: wk, damage: 0, lastWeekDamage: s.week.id ? s.week.damage : 0, lastWeekId: s.week.id || '', lastWeekRef: s.week.ref || 0, ref: 0, rewardClaimedFor: s.week.rewardClaimedFor || '' };
+    // Si saltaste semanas enteras, la semana pasada cuenta como 0 de daño (no se compara una semana vieja con la última).
+    const prev = weekKey(new Date(weekStart().getTime() - 86400000));
+    const contig = s.week.id === prev;
+    s.week = { id: wk, damage: 0, lastWeekDamage: contig ? s.week.damage : 0, lastWeekId: s.week.id ? prev : '', lastWeekRef: contig ? s.week.ref || 0 : 0, ref: 0, rewardClaimedFor: s.week.rewardClaimedFor || '' };
   }
   // La racha se corta si pasaron más de 2 días sin entrenar (se puede descansar 1 día).
   if (s.streak.last && daysBetween(s.streak.last, today) > 2) s.streak.count = 0;

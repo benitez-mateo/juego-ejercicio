@@ -53,7 +53,7 @@ export function bossHp(state, mult) {
 const MISSIONS = [
   (r) => { const n = pick(r, [150, 200, 250, 300]); return { id: 'punches', text: `Conectá ${n} golpes hoy`, goal: n, reward: 30 }; },
   (r) => { const n = pick(r, [15, 20, 25, 30]); return { id: 'combo', text: `Llegá a un combo x${n}`, goal: n, reward: 30 }; },
-  (r) => { const n = pick(r, [10, 15, 20]); return { id: 'squats', text: `Esquivá ${n} ataques agachándote`, goal: n, reward: 30 }; },
+  (r) => { const n = pick(r, [10, 15, 20]); return { id: 'squats', text: `Hacé ${n} sentadillas en las peleas`, goal: n, reward: 30 }; },
   () => ({ id: 'wins', text: 'Derrotá 2 jefes', goal: 2, reward: 40 }),
   (r) => { const n = pick(r, [3, 3.5, 4]); return { id: 'pps', text: `Hacé ${n} golpes por segundo en una ráfaga`, goal: n, reward: 35 }; },
 ];
