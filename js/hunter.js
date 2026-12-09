@@ -67,6 +67,7 @@ function summary(el, ctx) {
       <div class="row small muted"><span>Récord: ${st.records.bestPps.toFixed(1)} golpes/seg</span><span>Total: ${fmt(st.records.totalPunches)} golpes</span></div>
     </div>
   `;
+  el.insertAdjacentHTML('beforeend', guildPanel(st));
   el.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => { chartRange = Number(b.dataset.r); summary(el, ctx); }));
   charts(el.querySelector('#charts'), st);
 }
@@ -259,4 +260,35 @@ function skills(el, ctx) {
     ctx.save();
     ctx.render();
   }));
+}
+
+// ---------- Evaluación del Gremio: rango oficial e historial mes a mes ----------
+const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+function guildPanel(st) {
+  const rank = P.hunterRank(st);
+  const official = P.RANK_TABLE[st.guild?.rank || 0];
+  const hist = st.guild?.history || [];
+  const byMonth = {};
+  for (const h of hist) {
+    const m = h.day.slice(0, 7);
+    const b = (byMonth[m] ||= { golpes: 0, flex: 0, pared: 0, n: 0 });
+    b.golpes = Math.max(b.golpes, h.golpes);
+    b.flex = Math.max(b.flex, h.flex);
+    b.pared = Math.max(b.pared, h.pared);
+    b.n += 1;
+  }
+  const months = Object.keys(byMonth).sort().reverse().slice(0, 12);
+  const label = (m) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`;
+  return `
+    <div class="panel">
+      <h3>🏛️ Gremio</h3>
+      <div class="row small"><span>Rango oficial <b style="color:${official.color}">${official.id}</b> · +${Math.round((st.guild?.rank || 0) * 5)} % de daño</span>${rank.ready ? `<span class="pill gold">Listo para ${P.RANK_TABLE[rank.target].id}</span>` : ''}</div>
+      ${rank.ready ? `<div class="small muted" style="margin-top:4px">Tus stats ya están en ${rank.potential.label}. Rendí la evaluación desde el Inicio para ascender.</div>` : '<div class="small muted" style="margin-top:4px">Cuando tus stats lleguen al rango siguiente, el Gremio te va a evaluar con la cámara.</div>'}
+      ${months.length ? `
+        <table class="guild-hist" style="margin-top:10px">
+          <thead><tr><th>Mes (mejor marca)</th><th>👊 30 s</th><th>💪 60 s</th><th>🧱 pared</th></tr></thead>
+          <tbody>${months.map((m) => `<tr><td>${label(m)}</td><td>${byMonth[m].golpes}</td><td>${byMonth[m].flex}</td><td>${byMonth[m].pared} s</td></tr>`).join('')}</tbody>
+        </table>
+        <div class="small muted" style="margin-top:6px">Intentos: ${hist.length} · aprobados: ${hist.filter((h) => h.passed).length}</div>` : ''}
+    </div>`;
 }

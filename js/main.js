@@ -13,6 +13,7 @@ import * as P from './progression.js';
 import { renderHunter } from './hunter.js';
 import { artUrl } from './art.js';
 import * as Cine from './cinematics.js';
+import { openEvaluation, closeEvaluation, evalInput, evalOpen, openWarmup } from './eval.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -22,6 +23,7 @@ let st = S.load();
 function prepareState() {
   if (!st.base) st.base = Base.newBase();
   st.skills ||= {};
+  P.ensureGuild(st);
   st.gear ||= { items: [], equipped: {} };
   P.migrateGear(st.gear);
   st.tower ||= { floor: 1, best: 0, day: '', tries: 0 };
@@ -90,12 +92,15 @@ function logDay(add) {
 function addStats(gain) {
   const before = P.statLevels(st);
   const rankBefore = P.hunterRank(st).label;
+  const readyBefore = !!P.hunterRank(st).ready;
   const mult = Base.xpBonus(st.base);
   const real = {};
   for (const k of Object.keys(gain)) { real[k] = Math.round(gain[k] * mult); st.stats[k] += real[k]; }
   const after = P.statLevels(st);
   const ups = Object.keys(after).filter((k) => after[k] > before[k]).map((k) => `${{ fuerza: '💪 Fuerza', resistencia: '🛡️ Resistencia', velocidad: '⚡ Velocidad' }[k]} nivel ${after[k]}`);
-  const rankAfter = P.hunterRank(st).label;
+  const after2 = P.hunterRank(st);
+  const rankAfter = after2.label;
+  if (after2.ready && !readyBefore) setTimeout(() => toast(`🏛️ ¡Listo para ascender! El Gremio te espera para la evaluación de rango ${P.RANK_TABLE[after2.target].id}.`, 4000), 1200);
   return { real, ups, rankUp: rankAfter !== rankBefore ? rankAfter : null };
 }
 
@@ -165,6 +170,60 @@ function openTowerSetup() {
 }
 
 // ---------- Oleadas ----------
+// ---------- Evaluación del Gremio ----------
+function evalCard() {
+  const a = P.evalAvailable(st);
+  if (!a.ready) return '';
+  const r = P.RANK_TABLE[a.target];
+  const last = st.guild.history[st.guild.history.length - 1];
+  return `<div class="panel eval-card" style="--rc:${r.color}">
+    <div class="row"><b>🏛️ Evaluación del Gremio · rango ${r.id}</b><span class="pill gold">Listo para ascender</span></div>
+    <div class="small muted" style="margin:6px 0 10px">Tus stats ya dan para rango ${r.id}. Para subir, aprobá 2 de 3 pruebas con la cámara: golpes, flexiones y sentadilla en la pared.${last && !last.passed && last.target === a.target ? ` Último intento: ${last.golpes} golpes, ${last.flex} flexiones, ${last.pared} s.` : ''}</div>
+    ${a.triedToday ? `<div class="small">Ya lo intentaste hoy. Próximo intento en <b>${S.fmtDuration(S.msToMidnight())}</b>.</div>` : '<button class="btn primary" data-eval>Rendir la evaluación</button>'}
+  </div>`;
+}
+
+const foughtToday = () => (st.days[S.dayKey()]?.min || 0) > 0;
+
+function startEvaluation(inSession = false) {
+  const a = P.evalAvailable(st);
+  if (!a.ready || a.triedToday) { if (inSession) nextStep(); return; }
+  if (tracker) tracker.onFrame = () => {};
+  openEvaluation({
+    st,
+    save: S.save,
+    testMode: !!st.settings.testMode,
+    foughtToday: foughtToday(),
+    skipWarmup: inSession,
+    camera: async (status) => {
+      try {
+        const Pm = await getPose();
+        tracker = tracker || new Pm.Tracker($('#video'));
+        if (!tracker.running) await tracker.start(status);
+        return tracker.running ? tracker : null;
+      } catch (e) {
+        status(`No se pudo usar la cámara: ${e.message || e}`);
+        return null;
+      }
+    },
+    stopCamera,
+    drawSkeleton: (...args) => poseMod?.drawSkeleton(...args),
+    sfx,
+    vibrate,
+    onDone: (res) => {
+      render();
+      if (res.passed && st.settings.cinematics) Cine.rankUp(P.hunterRank(st));
+      if (inSession && session) nextStep();
+    },
+  }, a.target);
+}
+$('#btn-eval-close').addEventListener('click', () => {
+  closeEvaluation();
+  render();
+  const k = session?.steps[session.idx]?.kind;
+  if (k === 'warmup' || k === 'eval') nextStep();
+});
+
 function raidCard() {
   const b = st.base;
   const r = Base.raidInfo(b);
@@ -311,6 +370,8 @@ function renderHome() {
 
     ${sessionCard()}
 
+    ${evalCard()}
+
     <div class="panel">
       <div class="row small"><span>Cazador rango <b>${rank.label}</b></span><span class="muted">Siguiente: ${nextRank.label} (nivel ${rank.to})</span></div>
       <div class="bar gold" style="margin-top:6px"><i style="width:${Math.min(100, ((hl - rank.from) / (rank.to - rank.from)) * 100).toFixed(1)}%"></i></div>
@@ -382,6 +443,7 @@ function renderHome() {
   document.querySelectorAll('[data-ring]').forEach((b) => b.addEventListener('click', () => { unlock(); openRingSetup(); }));
   document.querySelectorAll('[data-session]').forEach((b) => b.addEventListener('click', () => { unlock(); startSession(); }));
   document.querySelectorAll('[data-session-go]').forEach((b) => b.addEventListener('click', () => { unlock(); runStep(); }));
+  document.querySelectorAll('[data-eval]').forEach((b) => b.addEventListener('click', () => { unlock(); startEvaluation(); }));
   document.querySelectorAll('[data-tower]').forEach((b) => b.addEventListener('click', () => { unlock(); openTowerSetup(); }));
   document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.go)));
 }
@@ -411,6 +473,10 @@ function sessionPlan() {
   const plan = todaysStrength(st, lv('fuerza'));
   const total = plan.reduce((a, e) => a + e.sets, 0);
   if (st.strength.done.length < total) steps.push({ kind: 'fuerza', label: '💪 Misión de fuerza', min: Math.max(4, (total - st.strength.done.length) * 1.6) });
+  // La evaluación va primero (descansado, nunca después de pelear) y todo arranca con calentamiento.
+  const ev = P.evalAvailable(st);
+  if (ev.ready && !ev.triedToday && !foughtToday()) steps.unshift({ kind: 'eval', label: `🏛️ Evaluación rango ${P.RANK_TABLE[ev.target].id}`, min: 12 });
+  if (steps.some((x) => x.kind !== 'fuerza')) steps.unshift({ kind: 'warmup', label: '🔥 Calentamiento', min: 2 });
   return steps;
 }
 
@@ -444,6 +510,8 @@ function startSession() {
 function runStep() {
   const step = session?.steps[session.idx];
   if (!step) return showSessionSummary();
+  if (step.kind === 'warmup') return openWarmup({ sfx, vibrate, testMode: !!st.settings.testMode }, () => nextStep());
+  if (step.kind === 'eval') return startEvaluation(true);
   if (step.kind === 'ring') return openRingSetup();
   if (step.kind === 'portal') return openSetup(step.index);
   if (step.kind === 'raid') return openRaidSetup();
@@ -498,6 +566,7 @@ function showSessionSummary() {
       <span class="pill">+${S.fmt(T.chatarra)} 🔩</span>
     </div>
     ${T.drops.length ? `<div class="drops"><h3>Botín de la sesión</h3>${T.drops.map((it) => `<div class="drop" style="--rc:${P.RARITIES[it.rarity].color}">${P.itemIcon(it)} <b>${esc(P.itemName(it))}</b> <small>${P.RARITIES[it.rarity].name} · Nv ${it.level}</small></div>`).join('')}</div>` : ''}
+    <p class="small" style="text-align:center">🧘 Vuelta a la calma: 1 minuto respirando lento y estirando pecho y cadera. Y tomá agua.</p>
     <p class="muted small" style="text-align:center">Mañana te esperan 3 portales nuevos y otro rival en el ring.</p>
     <button class="btn primary" id="btn-results-ok">Volver al inicio</button>
   `;
@@ -782,6 +851,12 @@ document.querySelectorAll('#test-pad button').forEach((b) => b.addEventListener(
   fight?.input(kind, side);
 }));
 window.addEventListener('keydown', (e) => {
+  if (evalOpen() && !e.repeat && st.settings.testMode) {
+    const k = e.key.toLowerCase();
+    if (k === 'j') evalInput('plus');
+    if (k === 'k') evalInput('hold');
+    return;
+  }
   if (!fight || e.repeat) return;
   const k = e.key.toLowerCase();
   if (k === 'j' || k === 'arrowleft') fight.input('punch', 'left');
@@ -974,6 +1049,7 @@ function renderStrength() {
     <div class="panel">
       <h3>Misión de fuerza</h3>
       <p class="small muted" style="margin-top:0">Sin saltos ni ruido. Usá la colchoneta y la silla. No gasta energía: podés hacerla aunque no te queden portales.</p>
+      ${plan.some((e) => /silla/i.test(e.name + e.tip)) ? '<p class="small" style="color:#ffb86b">🪑 Silla firme, sin rueditas y apoyada contra la pared.</p>' : ''}
       ${plan.map((e) => {
         const n = countFor(e.id);
         return `<div class="ex">
