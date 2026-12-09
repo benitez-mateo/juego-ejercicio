@@ -4,6 +4,8 @@
 import { PunchDetector, RepCounter } from './detectors.js';
 import { EVAL_TESTS, RANK_TABLE, evalReward } from './progression.js';
 import { dayKey } from './state.js';
+import { say } from './audio.js';
+import { numWord } from './coach.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -66,8 +68,9 @@ function warmup(next, title = 'Antes de empezar') {
     const sec = Math.ceil(left / 1000);
     $('#eval-warm-time').textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
     const cur = Math.min(WARMUP.length - 1, Math.floor((el / total) * WARMUP.length));
+    if (cur !== E.warmCur) { E.warmCur = cur; say(WARMUP[cur]); }
     WARMUP.forEach((_, i) => $(`#warm-${i}`)?.classList.toggle('ok', i < cur || left === 0));
-    if (left === 0) { stopTimers(); E.ctx.sfx.bell(); $('#eval-warm-done').disabled = false; }
+    if (left === 0) { stopTimers(); E.ctx.sfx.bell(); say('Listo el calentamiento'); $('#eval-warm-done').disabled = false; }
   }, 250);
 }
 
@@ -120,6 +123,7 @@ async function nextTest() {
   $('#eval-timer').textContent = '';
   $('#eval-wrap').classList.remove('hidden');
   $('#eval-wrap').prepend($('#video'));
+  say(`Prueba ${numWord(E.idx + 1)}: ${test.name}. ${PLACE[test.id]}`);
   actions(`<button class="btn primary" id="eval-ready">Estoy en posición</button>`);
   $('#eval-ready').addEventListener('click', () => startCountdown());
 
@@ -170,7 +174,7 @@ function count(n) {
   c.value += n;
   $('#eval-count').textContent = String(c.value);
   E.ctx.sfx.coin();
-  if (c.value === c.min) { E.ctx.vibrate(80); $('#eval-status').textContent = '✅ ¡Mínimo superado! Seguí sumando.'; }
+  if (c.value === c.min) { E.ctx.vibrate(80); $('#eval-status').textContent = '✅ ¡Mínimo superado! Seguí sumando.'; say('¡Mínimo superado!'); }
 }
 
 function startCountdown() {
@@ -185,7 +189,7 @@ function startCountdown() {
     const left = COUNTDOWN - (performance.now() - t0);
     if (left > 0) {
       const s = Math.ceil(left / 1000);
-      if ($('#eval-timer').textContent !== String(s)) { $('#eval-timer').textContent = String(s); E.ctx.sfx.click(); }
+      if ($('#eval-timer').textContent !== String(s)) { $('#eval-timer').textContent = String(s); E.ctx.sfx.click(); if (s <= 3) say(numWord(s)); }
       return;
     }
     stopTimers();
@@ -210,6 +214,7 @@ function begin() {
   c.startAt = performance.now();
   if (E.idx === 0) { E.ctx.st.guild.lastDay = dayKey(); E.ctx.save(); } // cuenta como el intento del día
   E.ctx.sfx.bell();
+  say(c.test.id === 'pared' ? '¡Ya! Bajá y aguantá' : c.test.id === 'golpes' ? '¡Ya! Golpeá' : '¡Ya!');
   E.ctx.vibrate(120);
   if (!E.ctx.testMode && c.test.id === 'pared') actions(`<button class="btn ghost" id="eval-stop">Terminar</button>`);
   $('#eval-stop')?.addEventListener('click', () => endTest());
@@ -231,14 +236,22 @@ function begin() {
         c.lastSec = c.value;
         $('#eval-count').textContent = String(c.value);
         if (c.value > 0) E.ctx.sfx.click();
-        if (c.value === c.min) { E.ctx.vibrate(80); E.ctx.sfx.coin(); $('#eval-status').textContent = '✅ ¡Mínimo superado! Aguantá todo lo que puedas.'; }
+        if (c.value > 0 && c.value % 10 === 0 && c.value !== c.min) say(numWord(c.value));
+        if (c.value === c.min) { E.ctx.vibrate(80); E.ctx.sfx.coin(); $('#eval-status').textContent = '✅ ¡Mínimo superado! Aguantá todo lo que puedas.'; say('¡Mínimo superado! Aguantá'); }
       }
       $('#eval-timer').textContent = c.holdStarted ? (holding ? '' : '¡Volvé a bajar!') : 'Bajá…';
       if (c.value >= 300) endTest();
       return;
     }
     const left = DURATION[c.test.id] - (now - c.startAt);
-    $('#eval-timer').textContent = String(Math.max(0, Math.ceil(left / 1000)));
+    const ls = Math.max(0, Math.ceil(left / 1000));
+    if (ls !== c.lastLeft) {
+      c.lastLeft = ls;
+      if (ls <= 5 && ls > 0) say(numWord(ls));
+      else if (ls === Math.round(DURATION[c.test.id] / 2000)) say('La mitad');
+      else if (ls === 10) say('Diez segundos');
+    }
+    $('#eval-timer').textContent = String(ls);
     if (left <= 0) endTest();
   }, 100);
 }
@@ -259,6 +272,7 @@ function endTest() {
   $('#eval-wrap').classList.add('hidden');
   $('#eval-status').textContent = '';
   ok ? E.ctx.sfx.win() : E.ctx.sfx.lose();
+  say(ok ? `¡Aprobada! ${numWord(c.value)} ${c.test.unit}` : `${numWord(c.value)} ${c.test.unit}. Terminó la prueba`);
   const last = E.idx + 1 >= EVAL_TESTS.length;
   body(`
     <div class="eval-step">Prueba ${E.idx + 1} de ${EVAL_TESTS.length}</div>
