@@ -18,6 +18,7 @@ import * as Notice from './notices.js';
 import * as Cine from './cinematics.js';
 import * as Tr from './training.js';
 import * as Army from './army.js';
+import * as Tech from './technique.js';
 import { openEvaluation, closeEvaluation, evalInput, evalOpen, openWarmup } from './eval.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -617,6 +618,7 @@ function showSessionSummary() {
       <span class="pill">+${S.fmt(T.chatarra)} 🔩</span>
     </div>
     ${T.drops.length ? `<div class="drops"><h3>Botín de la sesión</h3>${T.drops.map((it) => `<div class="drop" style="--rc:${P.RARITIES[it.rarity].color}">${P.itemIcon(it)} <b>${esc(P.itemName(it))}</b> <small>${P.RARITIES[it.rarity].name} · Nv ${it.level}</small></div>`).join('')}</div>` : ''}
+    ${Tech.hasData(st) ? '<button class="btn" id="btn-coach-open">🧠 Ver análisis de tu técnica</button>' : ''}
     <p class="small" style="text-align:center">🧘 Vuelta a la calma: 1 minuto respirando lento y estirando pecho y cadera. Y tomá agua.</p>
     <p class="muted small" style="text-align:center">Mañana te esperan 3 portales nuevos y otro rival en el ring.</p>
     <button class="btn primary" id="btn-results-ok">Volver al inicio</button>
@@ -624,6 +626,45 @@ function showSessionSummary() {
   $('#results').classList.remove('hidden');
   sfx.win();
   $('#btn-results-ok').addEventListener('click', () => { $('#results').classList.add('hidden'); showTab('inicio'); });
+  $('#btn-coach-open')?.addEventListener('click', () => openCoach());
+}
+
+// ---------- Entrenador de técnica ----------
+function openCoach() {
+  const { tips, good } = Tech.analyze(st);
+  const hasKey = !!Tech.getKey();
+  $('#coach-body').innerHTML = `
+    <h2>🧠 Tu técnica de hoy</h2>
+    ${tips.length ? `<h3>A mejorar</h3><ul class="coach-list">${tips.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${good.length ? `<h3>Bien hecho</h3><ul class="coach-list good">${good.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    <div id="coach-ai"></div>
+    <div class="coach-actions">
+      ${hasKey ? '<button class="btn primary" id="btn-coach-ai">✨ Preguntarle a la IA</button>' : '<p class="small muted">Para que la IA de Google te dé consejos, pegá tu clave gratis en Ajustes → Entrenador de técnica.</p>'}
+      <button class="btn" id="btn-coach-copy">📋 Copiar resumen para ChatGPT</button>
+      <button class="btn ghost" id="btn-coach-close">Cerrar</button>
+    </div>`;
+  $('#coach').classList.remove('hidden');
+  $('#btn-coach-close').addEventListener('click', () => $('#coach').classList.add('hidden'));
+  $('#btn-coach-copy').addEventListener('click', async () => {
+    const txt = Tech.summaryText(st);
+    try { await navigator.clipboard.writeText(txt); toast('📋 Copiado. Pegalo en ChatGPT o Claude.', 2500); } catch {
+      $('#coach-ai').innerHTML = `<p class="small muted">No pude copiar solo. Mantené apretado el texto para copiarlo:</p><textarea class="coach-text" readonly>${esc(txt)}</textarea>`;
+    }
+  });
+  $('#btn-coach-ai')?.addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    b.textContent = 'Pensando…';
+    try {
+      const txt = await Tech.askGemini(st);
+      $('#coach-ai').innerHTML = `<h3>✨ La IA dice</h3><div class="coach-ai-text">${esc(txt).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>')}</div>`;
+      b.remove();
+    } catch (err) {
+      $('#coach-ai').innerHTML = `<p class="small" style="color:#ff8a9e">${esc(err.message || err)}</p>`;
+      b.disabled = false;
+      b.textContent = '✨ Preguntarle a la IA';
+    }
+  });
 }
 
 // ---------- Preparación de la cámara ----------
@@ -1044,6 +1085,7 @@ function endFight(sum) {
   addToSession({ ...up.real, cristales: cristales + (raidLoot?.cristales || 0), chatarra: chatarra + (raidLoot?.chatarra || 0), punches: sum.punches, kills: (sum.kills || 0) + (sum.lootKills || 0) + (sum.bossDefeated ? 1 : 0), squats: sum.squats, drops, wins: win ? 1 : 0 });
   st.base.res.cristales += cristales;
   st.base.res.chatarra += chatarra;
+  Tech.recordFight(st, sum);
   // Cada energía gastada te deja un aliado.
   let capLine = '';
   if (!sum.portal.kind) {
@@ -1205,8 +1247,10 @@ function renderStrength() {
       <div class="row"><span>${finished ? '¡Misión de fuerza completa!' : `${nDone} de ${total} series`}</span><span class="pill ${st.strength.claimed ? 'green' : 'gold'}">${st.strength.claimed ? 'Cobrado' : '+15 💎 +40 🔩'}</span></div>
       <div class="bar green" style="margin-top:8px"><i style="width:${(nDone / total) * 100}%"></i></div>
     </div>
+    ${Tech.hasData(st) ? '<button class="btn" data-coach>🧠 Ver análisis de tu técnica</button>' : ''}
     <p class="small muted">Cada serie suma XP de FUERZA. Con 📷 la cámara cuenta tus repeticiones y la serie vale un 50% más. Los principales suben con lo que la cámara cuenta: si una serie queda corta, repetís ese número la próxima.</p>
   `;
+  document.querySelectorAll('[data-coach]').forEach((b) => b.addEventListener('click', () => openCoach()));
   document.querySelectorAll('[data-session-end]').forEach((b) => b.addEventListener('click', () => showSessionSummary()));
   document.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => { unlock(); openRepCam(plan.find((e) => e.id === b.dataset.cam), plan); }));
   document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => { unlock(); completeSet(plan, b.dataset.set, false); }));
@@ -1317,6 +1361,11 @@ async function openRepCam(ex, plan) {
     state.holding = repCounter.holding;
     if (!state.visible) state.seenSince = 0;
     else if (!state.seenSince) state.seenSince = performance.now();
+    const ang = repCounter.angle;
+    if (state.phase === 'go' && ang != null && !state.hold) {
+      const low = CAMERA_EXERCISES[state.ex.id].work?.(60);
+      state.curExt = state.curExt == null ? ang : low ? Math.min(state.curExt, ang) : Math.max(state.curExt, ang);
+    }
     if (state.phase === 'go' && ev?.type === 'rep') addRep(state);
   };
 }
@@ -1351,6 +1400,8 @@ function repTick(state) {
     const holding = state.testOnly ? state.fakeHold : state.holding;
     const dt = Math.min(250, now - (state.lastT || now));
     state.lastT = now;
+    state.goMs = (state.goMs || 0) + dt;
+    state.heldTotal = (state.heldTotal || 0) + (holding ? dt : 0);
     if (holding) state.holdMs += dt;
     else if (visible && state.holdMs > 2000 && now - state.lastWarn > 5000) { state.lastWarn = now; say('Volvé a la posición'); }
     const secs = Math.floor(state.holdMs / 1000);
@@ -1378,6 +1429,8 @@ function addRep(state) {
   const now = performance.now();
   const cyc = Coach.cycleSec(state.ex.id) * 1000;
   if (cyc && now - state.lastRepT < cyc * 0.55 && !state.saidSlower) { state.saidSlower = true; say('Más lento'); }
+  (state.repLog ||= []).push({ dur: Math.round(now - state.lastRepT), ext: state.curExt == null ? null : Math.round(state.curExt) });
+  state.curExt = null;
   state.lastRepT = now;
   state.value += 1;
   $('#rep-count').textContent = String(state.value);
@@ -1425,6 +1478,15 @@ function finishRepSet(auto) {
   const { ex, plan } = state;
   const count = repFinalCount(state);
   const ok = count >= ex.target || (count >= ex.target * 0.6 && !auto);
+  if (count > 0) {
+    const cur = state.hold ? Math.floor(state.holdMs / 1000) : state.value;
+    Tech.recordSet(st, {
+      id: ex.id, name: ex.name, unit: ex.unit, target: ex.target, count,
+      sides: state.uni && state.side === 2 ? [state.sideCounts[0], cur] : null,
+      reps: state.repLog || [],
+      holdPct: state.hold && state.goMs > 3000 ? +(state.heldTotal / state.goMs).toFixed(2) : null,
+    });
+  }
   closeRepCam();
   const unit = CAMERA_EXERCISES[ex.id].hold ? 'segundos' : 'repeticiones';
   if (ok) {
@@ -1643,6 +1705,12 @@ function renderSettings() {
       <p class="small">Si la cámara cuenta golpes de más o de menos, ajustá la sensibilidad. En la computadora, el modo prueba usa J/K para golpear, S para agacharte y G para la guardia.</p>
     </div>
     <div class="panel">
+      <h3>Entrenador de técnica</h3>
+      <p class="small muted">El juego analiza tus números solo, gratis. Si querés que además la IA de Google redacte los consejos, creá una clave gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> y pegala acá. Se guarda solo en este celu (no va en la copia de la partida). Solo se mandan números, nunca video ni fotos; en el plan gratis Google puede usarlos para mejorar sus modelos.</p>
+      <div class="field"><span>Clave de Gemini</span><input type="password" id="set-gemini" placeholder="${Tech.getKey() ? '•••••• guardada' : 'Pegá tu clave'}" autocomplete="off"></div>
+      ${Tech.getKey() ? '<button class="btn ghost" id="btn-gemini-del">Borrar clave</button>' : ''}
+    </div>
+    <div class="panel">
       <h3>Datos</h3>
       <p class="small muted">Tu progreso se guarda en este navegador. Las fotos del físico también, y se borran aparte desde Cazador → Físico.</p>
       <p class="small muted">Guardá una copia para no perder nada si cambiás de celu o se borra el navegador. La copia no incluye las fotos del físico.</p>
@@ -1695,6 +1763,8 @@ function renderSettings() {
     ensureMusic();
   });
   syncMusic();
+  $('#set-gemini').addEventListener('change', (e) => { if (e.target.value.trim()) { Tech.setKey(e.target.value); toast('Clave guardada en este celu', 2000); renderSettings(); } });
+  $('#btn-gemini-del')?.addEventListener('click', () => { Tech.setKey(''); toast('Clave borrada'); renderSettings(); });
   $('#btn-backup').addEventListener('click', () => {
     S.save();
     const blob = new Blob([JSON.stringify({ juego: 'portales', version: 1, fecha: new Date().toISOString(), partida: st }, null, 1)], { type: 'application/json' });

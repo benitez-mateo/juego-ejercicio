@@ -754,3 +754,12 @@ body:has(#fight:not(.hidden))::before, body:has(#fight:not(.hidden))::after { an
 .ally-btns { display: grid; gap: 5px; }
 .ally-btns .mini { font-size: 11px; padding: 6px 8px; }
 .bar.thin { height: 5px; margin: 4px 0 2px; }
+
+/* Entrenador de técnica */
+.coach-list { margin: 6px 0 12px; padding-left: 18px; font-size: 14px; line-height: 1.45; }
+.coach-list li { margin-bottom: 6px; }
+.coach-list li::marker { color: #ffb86b; }
+.coach-list.good li::marker { color: #5fd38a; }
+.coach-ai-text { font-size: 14px; line-height: 1.5; padding: 10px 12px; border: 1px solid rgba(190,160,255,.4); border-radius: 8px; background: rgba(40,20,80,.35); margin-bottom: 12px; }
+.coach-actions { display: grid; gap: 8px; }
+.coach-text { width: 100%; min-height: 160px; font-size: 12px; background: #0b1230; color: #dfe9ff; border: 1px solid rgba(255,255,255,.2); border-radius: 6px; }
