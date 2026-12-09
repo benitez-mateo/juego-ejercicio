@@ -154,7 +154,7 @@ function gear(el, ctx) {
           const it = byId(eq[k]);
           return `<div class="slot" style="--rc:${it ? P.RARITIES[it.rarity].color : 'rgba(255,255,255,.15)'}">
             <div class="t">${s.icon} ${s.name}</div>
-            ${it ? `<b>${esc(P.itemName(it))}${it.plus ? ` +${it.plus}` : ''}</b><small>Nv ${it.level} · ${P.itemDesc(it)}</small>` : '<small>Vacío</small>'}
+            ${it ? `<b>${esc(P.itemName(it))}${it.plus ? ` +${it.plus}` : ''}</b><small>Nv ${it.level} · ${P.itemDesc(it)}</small>` : `<small>${k === 'arma' ? 'Puño limpio' : 'Vacío'}</small>`}
           </div>`;
         }).join('')}
       </div>
@@ -176,7 +176,7 @@ function gear(el, ctx) {
         const can = forja >= 1 && !capped && base.res.piezas >= cost.piezas && base.res.aleacion >= cost.aleacion;
         const costTxt = forja < 1 ? 'Necesita forja' : capped ? 'Tope de la forja' : `🧩${fmt(cost.piezas)}${cost.aleacion ? ` 🔷${fmt(cost.aleacion)}` : ''}`;
         return `<div class="item ${on ? 'eq' : ''}" style="--rc:${P.RARITIES[it.rarity].color}">
-          <div class="ic">${P.SLOTS[it.slot].icon}</div>
+          <div class="ic">${P.itemIcon(it)}</div>
           <div class="tx"><b>${esc(P.itemName(it))}${it.plus ? ` +${it.plus}` : ''}</b><small>${P.RARITIES[it.rarity].name} · Nv ${it.level}${on ? ' · Equipado' : ''}</small><small>${P.itemDesc(it)}</small></div>
           <div class="acts">
             <button data-eq="${it.id}">${on ? 'Quitar' : 'Equipar'}</button>

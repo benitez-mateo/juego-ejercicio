@@ -16,7 +16,7 @@ Juego de navegador para entrenar en casa sin hacer ruido. Apoyás el celu a unos
 ## Progresión
 - Tu **nivel y rango** (E, D, C, B, A, S, SS, SSS, Nacional, Monarca I, II, …) salen del promedio de Fuerza, Resistencia y Velocidad, que suben para siempre.
 - Los monstruos tienen nivel: la fuerza define tu daño, la resistencia cuánto te pegan y la velocidad los críticos.
-- **Equipo** (guantes, muñequeras, armadura, amuleto) con rarezas y mejoras en la forja, y **habilidades** que se activan con gestos.
+- **Equipo** (arma, brazaletes, armadura, amuleto; armas: dagas, espada, hacha y lanza, cada una con su estilo) con rarezas y mejoras en la forja, y **habilidades** que se activan con gestos.
 - **Torre del Abismo**: pisos infinitos con guardianes cada 10 y una pequeña historia.
 - **Gráfico de progreso** en la pestaña Cazador.
 - **Fotos del físico** (Cazador → Físico): temporizador, guía transparente con la foto anterior para pararte igual, peso opcional y comparador antes/ahora deslizando el dedo. Las fotos se guardan solo en el navegador del teléfono (IndexedDB) y nunca se suben a ningún lado.

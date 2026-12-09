@@ -20,6 +20,7 @@ let st = S.load();
 if (!st.base) st.base = Base.newBase();
 st.skills ||= {};
 st.gear ||= { items: [], equipped: {} };
+P.migrateGear(st.gear);
 st.tower ||= { floor: 1, best: 0, day: '', tries: 0 };
 st.days ||= {};
 Base.migrate(st.base);
@@ -538,6 +539,7 @@ function startFight(testMode) {
   musicPreview = false;
   const FightClass = portal.kind === 'ring' ? BoxingFight : Fight;
   const combat = combatFor();
+  if (portal.kind === 'ring') combat.weapon = null; // en el ring se pelea a puño limpio
   fight = new FightClass({
     portal,
     settings: fightSettings(portal),
@@ -778,7 +780,7 @@ function endFight(sum) {
       <span class="pill green">🛡️ +${gain.resistencia}</span>
       <span class="pill green">⚡ +${gain.velocidad}</span>
     </div>
-    ${drops.length ? `<div class="drops"><h3>Botín</h3>${drops.map((it) => `<div class="drop" style="--rc:${P.RARITIES[it.rarity].color}">${P.SLOTS[it.slot].icon} <b>${esc(P.itemName(it))}</b> <small>${P.RARITIES[it.rarity].name} · Nv ${it.level}</small></div>`).join('')}<div class="small muted">Equipalo en la pestaña Cazador.</div></div>` : ''}
+    ${drops.length ? `<div class="drops"><h3>Botín</h3>${drops.map((it) => `<div class="drop" style="--rc:${P.RARITIES[it.rarity].color}">${P.itemIcon(it)} <b>${esc(P.itemName(it))}</b> <small>${P.RARITIES[it.rarity].name} · Nv ${it.level}</small></div>`).join('')}<div class="small muted">Equipalo en la pestaña Cazador.</div></div>` : ''}
     <p class="muted small" style="text-align:center">${isRaid && !raidLoot ? 'La base sigue sin producir hasta que frenes la oleada.' : 'Tu base produce el doble durante 2 horas.'}</p>
     <button class="btn primary" id="btn-results-ok">Continuar</button>
   `;

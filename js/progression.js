@@ -96,12 +96,13 @@ export function combatStats(st, baseDmgBonus = 1) {
     critChance: Math.min(0.6, 0.05 + 0.004 * levels.velocidad + g.crit),
     critMult: 2 + g.critDmg,
     comboCap: 1 + 0.2 * (sk.sed || 0),
+    weapon: g.weapon,
     armor: Math.min(0.6, g.armor),
     ironSkin: Math.min(0.4, 0.04 * (sk.piel || 0)),
-    counterMs: 3000 + 500 * (sk.instinto || 0),
-    counterMult: 1.5 + 0.1 * (sk.instinto || 0),
+    counterMs: 3000 + 500 * (sk.instinto || 0) + g.counterMs,
+    counterMult: 1.5 + 0.1 * (sk.instinto || 0) + g.counterMult,
     secondWind: sk.aliento ? 0.2 + 0.1 * (sk.aliento - 1) : 0,
-    charge: sk.cargado ? { mult: 4 + sk.cargado, cd: Math.max(8000, 25000 - 1500 * sk.cargado) } : null,
+    charge: sk.cargado ? { mult: 4 + sk.cargado + g.chargeBonus, cd: Math.max(8000, 25000 - 1500 * sk.cargado) } : null,
     fury: sk.furia ? { mult: 1.4 + 0.05 * sk.furia, ms: 8000 + 1000 * sk.furia, cd: Math.max(20000, 50000 - 3000 * sk.furia) } : null,
     loot: g.loot,
     cooldown: g.cooldown,
@@ -130,18 +131,35 @@ export const RARITIES = [
 ];
 
 export const SLOTS = {
-  guantes: { name: 'Guantes', icon: '🥊', names: ['Guantes de cuero', 'Guantes de acero', 'Puños de obsidiana', 'Garras del abismo', 'Puños del monarca'] },
-  munequeras: { name: 'Muñequeras', icon: '🩹', names: ['Vendas gastadas', 'Muñequeras de cazador', 'Brazales de rayo', 'Brazales del eclipse', 'Grilletes del vacío'] },
+  arma: { name: 'Arma', icon: '⚔️', names: ['Arma', 'Arma', 'Arma', 'Arma', 'Arma'] },
+  brazaletes: { name: 'Brazaletes', icon: '🔗', names: ['Brazalete de cuero', 'Brazaletes de cazador', 'Brazales de rayo', 'Brazales del eclipse', 'Grilletes del vacío'] },
   armadura: { name: 'Armadura', icon: '🦺', names: ['Chaleco acolchado', 'Cota de malla', 'Coraza de escamas', 'Armadura del titán', 'Manto de sombras'] },
   amuleto: { name: 'Amuleto', icon: '📿', names: ['Colgante de hueso', 'Amuleto de cristal', 'Ojo del portal', 'Corazón de dragón', 'Sello del monarca'] },
 };
+
+// Armas: cada tipo cambia tu forma de pelear (y el efecto de tus golpes en pantalla).
+export const WEAPONS = {
+  dagas: { name: 'Dagas', icon: '🗡️', style: 'Rápidas: más críticos', names: ['Dagas oxidadas', 'Dagas gemelas', 'Colmillos de rayo', 'Dagas del eclipse', 'Fauces del vacío'] },
+  espada: { name: 'Espada', icon: '⚔️', style: 'Equilibrada: más daño en cada golpe', names: ['Espada corta', 'Espada de cazador', 'Hoja de obsidiana', 'Espada del abismo', 'Espada del monarca'] },
+  hacha: { name: 'Hacha', icon: '🪓', style: 'Pesada: golpe cargado y críticos brutales', names: ['Hacha de leñador', 'Hacha de guerra', 'Hacha de magma', 'Rompemundos', 'Hacha del titán'] },
+  lanza: { name: 'Lanza', icon: '🔱', style: 'Contraataque: castigá después de esquivar', names: ['Lanza de madera', 'Lanza de cazador', 'Tridente de escarcha', 'Lanza del eclipse', 'Lanza del trono'] },
+};
+const WEAPON_IDS = Object.keys(WEAPONS);
+
+export function itemIcon(it) { return it.slot === 'arma' ? WEAPONS[it.weapon]?.icon || '⚔️' : SLOTS[it.slot].icon; }
 
 export function itemStats(it) {
   const p = 1 + 0.08 * (it.plus || 0);
   const r = it.rarity;
   switch (it.slot) {
-    case 'guantes': return { flatAtk: 3 * (1 + 0.6 * r) * 1.06 ** (it.level - 1) * p };
-    case 'munequeras': return { crit: (0.02 + 0.015 * r) * p, critDmg: (0.1 + 0.1 * r) * p };
+    case 'arma': {
+      const flat = 3 * (1 + 0.6 * r) * 1.06 ** (it.level - 1) * p;
+      if (it.weapon === 'dagas') return { flatAtk: flat * 0.8, crit: (0.06 + 0.01 * r) * p };
+      if (it.weapon === 'hacha') return { flatAtk: flat, chargeBonus: (2 + 0.5 * r) * p, critDmg: (0.25 + 0.05 * r) * p };
+      if (it.weapon === 'lanza') return { flatAtk: flat * 0.95, counterMult: (0.4 + 0.1 * r) * p, counterMs: 1000 };
+      return { flatAtk: flat * 1.25 };
+    }
+    case 'brazaletes': return { crit: (0.02 + 0.015 * r) * p, critDmg: (0.1 + 0.1 * r) * p };
     case 'armadura': return { armor: Math.min(0.45, (0.05 + 0.04 * r) * p + 0.002 * it.level) };
     case 'amuleto': return { loot: (0.05 + 0.05 * r) * p, cooldown: Math.min(0.3, 0.03 * r * p) };
     default: return {};
@@ -151,7 +169,10 @@ export function itemStats(it) {
 export function itemDesc(it) {
   const s = itemStats(it);
   const out = [];
+  if (it.slot === 'arma') out.push(WEAPONS[it.weapon]?.style || '');
   if (s.flatAtk) out.push(`+${s.flatAtk.toFixed(1)} de daño por golpe`);
+  if (s.chargeBonus) out.push(`golpe cargado +x${s.chargeBonus.toFixed(1)}`);
+  if (s.counterMult) out.push(`contraataque +x${s.counterMult.toFixed(1)} y +1 s`);
   if (s.crit) out.push(`+${(s.crit * 100).toFixed(1)}% de crítico`);
   if (s.critDmg) out.push(`+${Math.round(s.critDmg * 100)}% de daño crítico`);
   if (s.armor) out.push(`−${Math.round(s.armor * 100)}% de daño recibido`);
@@ -161,18 +182,30 @@ export function itemDesc(it) {
 }
 
 export function gearBonuses(st) {
-  const g = { flatAtk: 0, crit: 0, critDmg: 0, armor: 0, loot: 0, cooldown: 0 };
+  const g = { flatAtk: 0, crit: 0, critDmg: 0, armor: 0, loot: 0, cooldown: 0, chargeBonus: 0, counterMult: 0, counterMs: 0, weapon: null };
   const inv = st.gear?.items || [];
   for (const id of Object.values(st.gear?.equipped || {})) {
     const it = inv.find((x) => x.id === id);
     if (!it) continue;
     const s = itemStats(it);
     for (const k of Object.keys(s)) g[k] += s[k];
+    if (it.slot === 'arma') g.weapon = it.weapon || 'espada';
   }
   return g;
 }
 
-export function itemName(it) { return SLOTS[it.slot].names[it.rarity]; }
+export function itemName(it) { return it.slot === 'arma' ? (WEAPONS[it.weapon] || WEAPONS.espada).names[it.rarity] : SLOTS[it.slot].names[it.rarity]; }
+
+// Partidas viejas: los guantes pasan a ser espadas y las muñequeras, brazaletes.
+export function migrateGear(gear) {
+  for (const it of gear.items) {
+    if (it.slot === 'guantes') { it.slot = 'arma'; it.weapon ||= 'espada'; }
+    if (it.slot === 'munequeras') it.slot = 'brazaletes';
+  }
+  const eq = gear.equipped;
+  if (eq.guantes) { eq.arma = eq.guantes; delete eq.guantes; }
+  if (eq.munequeras) { eq.brazaletes = eq.munequeras; delete eq.munequeras; }
+}
 
 let idSeq = Date.now() % 100000;
 export function makeItem(level, rarityBoost = 0, slot = null) {
@@ -181,7 +214,9 @@ export function makeItem(level, rarityBoost = 0, slot = null) {
   let x = Math.random() * w.reduce((a, b) => a + b, 0);
   let rarity = 0;
   for (let i = 0; i < w.length; i++) { x -= w[i]; if (x <= 0) { rarity = i; break; } }
-  return { id: `it${++idSeq}${Math.floor(Math.random() * 1000)}`, slot: slot || slots[Math.floor(Math.random() * slots.length)], rarity, level: Math.max(1, Math.round(level)), plus: 0 };
+  const it = { id: `it${++idSeq}${Math.floor(Math.random() * 1000)}`, slot: slot || slots[Math.floor(Math.random() * slots.length)], rarity, level: Math.max(1, Math.round(level)), plus: 0 };
+  if (it.slot === 'arma') it.weapon = WEAPON_IDS[Math.floor(Math.random() * WEAPON_IDS.length)];
+  return it;
 }
 
 // Mejorar un objeto: cada +1 cuesta más. La forja pone el tope.

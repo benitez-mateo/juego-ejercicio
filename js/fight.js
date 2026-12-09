@@ -410,6 +410,7 @@ export class Fight {
     this.fists = this.fists.filter((f) => now - f.t < 220);
     for (const f of this.fists) {
       const k = (now - f.t) / 220;
+      if (this.combat?.weapon) { this.drawWeapon(f, k, W, H); continue; }
       const fromX = f.side === 'left' ? W * 0.12 : W * 0.88;
       const fromY = H * 1.02;
       const x = fromX + (f.x - fromX) * Math.min(1, k * 2.2);
@@ -611,6 +612,55 @@ export class Fight {
     }
     ctx.restore();
     this.bossFlash *= 0.8;
+  }
+
+  // Cada arma deja un rastro distinto: dagas = dos cortes finos, espada = arco,
+  // hacha = tajo pesado naranja, lanza = estocada recta.
+  drawWeapon(f, k, W, H) {
+    const { ctx } = this;
+    const w = this.combat.weapon;
+    const a = 1 - k;
+    const dir = f.side === 'left' ? 1 : -1;
+    ctx.save();
+    ctx.lineCap = 'round';
+    if (w === 'dagas') {
+      ctx.shadowColor = '#7df9ff'; ctx.shadowBlur = 18;
+      ctx.strokeStyle = `rgba(200, 250, 255, ${a})`;
+      ctx.lineWidth = W * 0.012;
+      for (const off of [-0.03, 0.03]) {
+        ctx.beginPath();
+        ctx.moveTo(f.x - dir * W * 0.12, f.y - W * (0.1 - off));
+        ctx.lineTo(f.x + dir * W * 0.12, f.y + W * (0.1 + off));
+        ctx.stroke();
+      }
+    } else if (w === 'espada') {
+      ctx.shadowColor = '#ffffff'; ctx.shadowBlur = 24;
+      ctx.strokeStyle = `rgba(235, 245, 255, ${a})`;
+      ctx.lineWidth = W * 0.022 * (1 - k * 0.6);
+      const start = dir > 0 ? Math.PI * 1.1 : -Math.PI * 0.1;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y + W * 0.08, W * 0.2, start, start + dir * Math.PI * 0.8 * Math.min(1, k * 3), dir < 0);
+      ctx.stroke();
+    } else if (w === 'hacha') {
+      ctx.shadowColor = '#ff7a2f'; ctx.shadowBlur = 30;
+      ctx.strokeStyle = `rgba(255, 170, 90, ${a})`;
+      ctx.lineWidth = W * 0.045 * (1 - k * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(f.x - dir * W * 0.05, f.y - W * 0.2);
+      ctx.quadraticCurveTo(f.x + dir * W * 0.1, f.y, f.x - dir * W * 0.02, f.y + W * 0.18);
+      ctx.stroke();
+    } else if (w === 'lanza') {
+      ctx.shadowColor = '#a67bff'; ctx.shadowBlur = 22;
+      const fromX = f.side === 'left' ? W * 0.2 : W * 0.8;
+      const reach = Math.min(1, k * 3);
+      const x = fromX + (f.x - fromX) * reach, y = H * 0.95 + (f.y - H * 0.95) * reach;
+      ctx.strokeStyle = `rgba(210, 190, 255, ${a})`;
+      ctx.lineWidth = W * 0.014;
+      ctx.beginPath(); ctx.moveTo(fromX, H * 0.95); ctx.lineTo(x, y); ctx.stroke();
+      ctx.fillStyle = `rgba(255, 255, 255, ${a})`;
+      ctx.beginPath(); ctx.arc(x, y, W * 0.025, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
   }
 
   drawAttack(now, W, H) {
