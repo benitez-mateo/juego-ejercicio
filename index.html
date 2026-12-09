@@ -16,6 +16,7 @@
     <!-- Pantallas con barra inferior -->
     <main id="tabs">
       <section id="tab-inicio" class="tab active"></section>
+      <section id="tab-cazador" class="tab"></section>
       <section id="tab-fuerza" class="tab"></section>
       <section id="tab-base" class="tab"></section>
       <section id="tab-liga" class="tab"></section>
@@ -24,6 +25,7 @@
 
     <nav id="nav">
       <button data-tab="inicio" class="active"><span>🏠</span>Inicio</button>
+      <button data-tab="cazador"><span>🗡️</span>Cazador</button>
       <button data-tab="fuerza"><span>💪</span>Fuerza</button>
       <button data-tab="base"><span>🏭</span>Base</button>
       <button data-tab="liga"><span>🏆</span>Liga</button>
@@ -62,12 +64,14 @@
             <div class="boss-name" id="hud-boss"></div>
             <div class="bar boss"><i id="hud-boss-bar"></i></div>
             <div class="boss-hp" id="hud-boss-hp"></div>
+            <div class="boss-hp" id="hud-wave"></div>
           </div>
           <div class="cam-wrap small" id="fight-cam"></div>
         </div>
         <div class="hud-mid">
           <div class="combo" id="hud-combo"></div>
           <div class="pps" id="hud-pps"></div>
+          <div class="skills-hud" id="hud-skills"></div>
         </div>
         <div class="hud-bottom">
           <div class="me-box">

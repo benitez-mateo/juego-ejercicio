@@ -1,6 +1,7 @@
 // Liga semanal contra cazadores rivales controlados por el juego.
 // Cada rival tiene su ritmo, sus días de descanso y sus rachas, así la tabla se mueve como si fueran personas.
 import { rng, weekStart, weekKey, hash } from './state.js';
+import { hunterRank, RANK_TABLE } from './progression.js';
 
 const NAMES = [
   'Kael_R', 'luciano.fit', 'NeoValk', 'Sombra77', 'mati_box', 'RinKurosawa', 'Tomi Ferraro', 'IronVex',
@@ -8,7 +9,7 @@ const NAMES = [
   'Ragnar_AR', 'juli.fx', 'Nox', 'Brunno', 'SaitoK', 'cami.fight', 'Vortek', 'elRulo', 'Kenji_7', 'Mora',
   'Thiago.S', 'Blitz', 'ana.hunter', 'Kuro', 'Sebas_GG', 'Ivo Rex',
 ];
-const RANK_LETTERS = ['E', 'D', 'C', 'B', 'A', 'S'];
+const RANK_LETTERS = RANK_TABLE.map((r) => r.id);
 
 // Puntaje esperado de una semana para el jugador.
 function referenceScore(state) {
@@ -28,7 +29,7 @@ export function standings(state, now = new Date()) {
   const ref = referenceScore(state);
   const start = weekStart(now).getTime();
   const elapsedDays = (now.getTime() - start) / 86400000; // 0..7
-  const myRank = RANK_LETTERS.indexOf(rankLetter(state.xp));
+  const myRank = hunterRank(state).index;
 
   const rivals = [];
   for (let i = 0; i < 19; i++) {
@@ -51,7 +52,7 @@ export function standings(state, now = new Date()) {
       const amount = perDay * (0.7 + rr() * 0.6);
       if (elapsedDays >= sessionAt) { score += amount; lastActive = sessionAt; }
     }
-    const rl = Math.max(0, Math.min(5, myRank + Math.round((skill - 1) * 2 + (rr() - 0.5))));
+    const rl = Math.max(0, Math.min(RANK_LETTERS.length - 1, myRank + Math.round((skill - 1) * 2 + (rr() - 0.5))));
     rivals.push({
       name,
       rank: RANK_LETTERS[rl],
@@ -60,16 +61,9 @@ export function standings(state, now = new Date()) {
       me: false,
     });
   }
-  rivals.push({ name: state.name || 'Vos', rank: rankLetter(state.xp), score: Math.round(state.week.damage), lastActive: null, me: true });
+  rivals.push({ name: state.name || 'Vos', rank: RANK_LETTERS[hunterRank(state).index], score: Math.round(state.week.damage), lastActive: null, me: true });
   rivals.sort((a, b) => b.score - a.score);
   return rivals;
-}
-
-function rankLetter(xp) {
-  const t = [0, 1500, 5000, 12000, 25000, 50000];
-  let i = 0;
-  for (let k = 0; k < t.length; k++) if (xp >= t[k]) i = k;
-  return RANK_LETTERS[i];
 }
 
 export function myPosition(list) { return list.findIndex((x) => x.me) + 1; }
