@@ -1,0 +1,14 @@
+/* Cinemáticas (js/cinematics.js) */
+.cine { position: fixed; inset: 0; z-index: 200; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; animation: cine-in .3s ease; }
+.cine canvas { display: block; width: 100%; height: 100%; }
+.cine.overlay { background: transparent; pointer-events: none; z-index: 60; }
+.cine.out { animation: cine-out .35s ease forwards; }
+.cine-skip {
+  position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: 12px; z-index: 2;
+  font-family: var(--display, system-ui); font-weight: 700; font-size: 13px; letter-spacing: .12em;
+  color: rgba(232, 241, 255, .85); background: rgba(10, 12, 30, .55); border: 1px solid rgba(127, 216, 255, .4);
+  border-radius: 999px; padding: 8px 14px; backdrop-filter: blur(4px);
+  animation: cine-in .4s ease;
+}
+@keyframes cine-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cine-out { to { opacity: 0; } }

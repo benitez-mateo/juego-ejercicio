@@ -14,6 +14,9 @@ export function unlock() {
   ctx?.resume?.();
 }
 
+// Para las cinemáticas: el contexto de audio, o null si el sonido está apagado.
+export function getCtx() { return opts.sound ? ctx : null; }
+
 function tone({ freq = 200, to = null, dur = 0.12, type = 'sine', vol = 0.3, delay = 0 }) {
   if (!opts.sound || !ctx) return;
   const t = ctx.currentTime + delay;
