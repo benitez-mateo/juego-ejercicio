@@ -2,7 +2,7 @@
 import * as S from './state.js';
 import * as Base from './base.js';
 import { todaysPortals, todaysMission, missionProgress, todaysStrength } from './content.js';
-import { standings, myPosition, lastWeekResult, ago, WEEK_REWARDS } from './league.js';
+import { standings, myPosition, lastWeekResult, ago, WEEK_REWARDS, nemesisOf, rivalLine, leagueFeed, rankChanges, ghostFor } from './league.js';
 import { Fight } from './fight.js';
 import { BoxingFight, rivalFor, rivalName } from './boxing.js';
 import { bossHp } from './content.js';
@@ -25,6 +25,8 @@ let st = S.load();
 function prepareState() {
   if (!st.base) st.base = Base.newBase();
   st.skills ||= {};
+  st.league ||= { week: '', above: [] };
+  st.settings.ghost ??= true; // fantasma del némesis en los portales
   P.ensureGuild(st);
   st.gear ||= { items: [], equipped: {} };
   P.migrateGear(st.gear);
@@ -172,6 +174,32 @@ function openTowerSetup() {
 }
 
 // ---------- Oleadas ----------
+// ---------- Rivales: némesis de la semana y avisos de la liga ----------
+function rivalCard(list, pos) {
+  const n = nemesisOf(list);
+  if (!n) return '';
+  const ni = list.indexOf(n) + 1;
+  const me = list[pos - 1];
+  const diff = n.score - me.score;
+  const line = rivalLine(n.name, ni < pos ? 'ahead' : 'behind', 'home');
+  return `<div class="panel rival-card" data-go="liga" role="button">
+    <div class="row"><span>😈 Tu némesis: <b>${esc(n.name)}</b> <span class="muted small">#${ni} · ${n.rank}</span></span><span class="pill ${diff > 0 ? 'red' : 'green'}">${diff > 0 ? `+${S.fmt(diff)} arriba` : `${S.fmt(-diff)} abajo`}</span></div>
+    <div class="small" style="margin-top:6px">“${esc(line)}”</div>
+    <div class="small muted" style="margin-top:2px">${n.lastActive ? ago(n.lastActive) : 'todavía no entrenó esta semana'}${st.settings.ghost ? ' · En los portales peleás contra su fantasma' : ''}</div>
+  </div>`;
+}
+
+// Una vez por cambio: quién te pasó y a quién pasaste desde la última vez que miraste.
+function leagueAlerts(list) {
+  const ch = rankChanges(st, list);
+  S.save();
+  const n = nemesisOf(list);
+  const by = ch.passedBy.sort((a, b) => (b === n?.name) - (a === n?.name))[0];
+  if (by) return setTimeout(() => toast(`⚠️ ${by} te pasó en la liga: “${rivalLine(by, 'passed')}”`, 4000), 600);
+  const p = ch.passed.sort((a, b) => (b === n?.name) - (a === n?.name))[0];
+  if (p) setTimeout(() => toast(`🏆 Pasaste a ${p} en la liga${ch.passed.length > 1 ? ` y ${ch.passed.length - 1} más` : ''}. ${p}: “${rivalLine(p, 'lost')}”`, 4000), 600);
+}
+
 // ---------- Evaluación del Gremio ----------
 function evalCard() {
   const a = P.evalAvailable(st);
@@ -386,6 +414,8 @@ function renderHome() {
 
     ${ringCard()}
 
+    ${rivalCard(list, pos)}
+
     <div class="grid2">
       <div class="panel">
         <h3>Energía</h3>
@@ -442,6 +472,7 @@ function renderHome() {
   `;
   document.querySelectorAll('[data-portal]').forEach((b) => b.addEventListener('click', () => { unlock(); openSetup(Number(b.dataset.portal)); }));
   bindRaidCard();
+  leagueAlerts(list);
   document.querySelectorAll('[data-ring]').forEach((b) => b.addEventListener('click', () => { unlock(); openRingSetup(); }));
   document.querySelectorAll('[data-session]').forEach((b) => b.addEventListener('click', () => { unlock(); startSession(); }));
   document.querySelectorAll('[data-session-go]').forEach((b) => b.addEventListener('click', () => { unlock(); runStep(); }));
@@ -772,6 +803,9 @@ function beginFight(testMode) {
   const combat = combatFor();
   if (portal.kind === 'ring') combat.weapon = null; // en el ring se pelea a puño limpio
   $('#btn-pause').textContent = '⏸ Pausa';
+  // Fantasma del némesis: lo que haría tu rival en este mismo portal.
+  const ghost = !portal.kind && st.settings.ghost ? ghostFor(st, standings(st)) : null;
+  $('#hud-rival').classList.toggle('hidden', !ghost);
   fight = window.__fight = new FightClass({
     portal,
     settings: fightSettings(portal),
@@ -781,6 +815,7 @@ function beginFight(testMode) {
     hud: { update: updateHud, onRest: showRest },
     onEnd: endFight,
     onPauseChange,
+    ghost,
   });
   if (tracker?.running) {
     if (lastImg) fight.calibrate(lastImg);
@@ -807,6 +842,17 @@ function beginFight(testMode) {
 // Las defensas son más cortas: como máximo 2 rondas.
 function fightSettings(portal) {
   return portal.kind === 'raid' || portal.kind === 'tower' ? { ...st.settings, rounds: Math.min(2, st.settings.rounds) } : st.settings;
+}
+
+// Daño del fantasma hasta ahora: avanza con el tiempo de ronda, con algún arranque y alguna pausa como una persona.
+function ghostNow(f, now) {
+  const R = f.settings.roundSec * 1000;
+  const total = f.settings.rounds * R;
+  const left = Math.max(0, f.phaseEnd - now);
+  const done = (f.round - 1) * R + (f.phase === 'round' ? R - left : f.phase === 'rest' || f.ended ? R : 0);
+  const x = Math.min(1, Math.max(0, done / total));
+  const wobble = 0.04 * Math.sin(x * 19 + f.ghost.total % 7) * x * (1 - x) * 4;
+  return Math.round(f.ghost.total * Math.max(0, Math.min(1, x + wobble)));
 }
 
 function updateHud(f, now) {
@@ -843,6 +889,12 @@ function updateHud(f, now) {
     if (comboTxt) comboEl.animate([{ transform: 'scale(1.35) skewX(-8deg)', filter: 'brightness(2)' }, { transform: 'none', filter: 'none' }], { duration: 220, easing: 'ease-out' });
   }
   $('#hud-pps').textContent = f.stats.punches ? `Golpes: ${f.stats.punches} · Récord ${f.stats.bestPps.toFixed(1)}/s` : '';
+  if (f.ghost) {
+    const g = ghostNow(f, now);
+    const mine = f.stats.damage;
+    const max = Math.max(1, g, mine);
+    $('#hud-rival').innerHTML = `<div class="gr"><span>👻 ${esc(f.ghost.name)}</span><i style="width:${(g / max) * 100}%"></i><b>${S.fmt(g)}</b></div><div class="gr me"><span>Vos</span><i style="width:${(mine / max) * 100}%"></i><b>${S.fmt(mine)}</b></div>`;
+  }
   const left = Math.max(0, f.phaseEnd - now);
   $('#hud-round').textContent = f.phase === 'countdown' ? 'PREPARATE' : `RONDA ${f.round}/${f.settings.rounds}`;
   $('#hud-time').textContent = S.fmtDuration(left + 999);
@@ -907,6 +959,7 @@ window.addEventListener('keydown', (e) => {
 // ---------- Recompensas ----------
 function endFight(sum) {
   const f = fight;
+  const ghostFight = fight;
   fight = null;
   keepAwake(false);
   music.setMood('menu');
@@ -1025,6 +1078,13 @@ function endFight(sum) {
     ? `<div class="record">🏆 Botín de la oleada: ${Object.entries(raidLoot).map(([k, v]) => `${Base.RES[k].icon} ${S.fmt(v)}`).join(' · ')}</div>`
     : `<div class="record" style="color:var(--muted)">A la oleada le queda ${S.fmt(st.base.raid?.hp || 0)} de vida. Podés volver a defender cuando quieras.</div>`;
   const color = { win: 'var(--gold)', escape: 'var(--violet)', lose: 'var(--red)' }[sum.result];
+  let ghostLine = '';
+  const gf = ghostFight;
+  if (gf?.ghost && sum.result !== 'quit') {
+    const g = ghostNow(gf, gf.clock());
+    const won = sum.damage >= g;
+    ghostLine = `<div class="record ${won ? '' : 'muted'}">👻 ${won ? `Le ganaste al fantasma de ${esc(gf.ghost.name)}` : `${esc(gf.ghost.name)} hizo más daño en este portal`}: ${S.fmt(sum.damage)} contra ${S.fmt(g)}<br><small>“${esc(rivalLine(gf.ghost.name, won ? 'lost' : 'ahead', 'ghost'))}”</small></div>`;
+  }
   const pct = Math.round((1 - sum.bossLeft / sum.bossMax) * 100);
   const resArt = artUrl('jefes', sum.portal.boss.name) || artUrl('fondos', sum.portal.tier?.id || 'normal');
   $('#results-inner').innerHTML = `
@@ -1034,6 +1094,7 @@ function endFight(sum) {
     ${raidLine}
     ${ringLine}
     ${towerLine}
+    ${ghostLine}
     ${up.rankUp ? `<div class="record" style="font-size:20px">⬆️ ¡Subiste a rango ${esc(up.rankUp)}!</div>` : ''}
     ${up.ups.map((x) => `<div class="record">✨ ${esc(x)}</div>`).join('')}
     ${sum.portal.horde ? `<div class="result-sub">Monstruos derrotados: ${sum.kills + (sum.lootKills || 0)}${sum.bossDefeated ? ' + el jefe' : ''}</div>` : ''}
@@ -1322,6 +1383,8 @@ function refreshRes() {
 function renderLeague() {
   const list = standings(st);
   const pos = myPosition(list);
+  const feed = leagueFeed(list);
+  leagueAlerts(list);
   const end = S.weekStart().getTime() + 7 * 86400000;
   $('#tab-liga').innerHTML = `
     <div class="header"><div><div class="logo">LIGA SEMANAL</div><div class="hunter-name">Termina en ${S.fmtDuration(end - Date.now())} · Puntos = daño total de la semana</div></div></div>
@@ -1329,10 +1392,11 @@ function renderLeague() {
       <div class="row"><span>Tu puesto</span><span class="big-num">#${pos}</span></div>
       <div class="small muted">Premios: 1° ${WEEK_REWARDS[1]} 💎 · 2° ${WEEK_REWARDS[2]} 💎 · 3° ${WEEK_REWARDS[3]} 💎 · top 10: 20 💎</div>
     </div>
+    ${feed.length ? `<div class="panel"><h3>Actividad</h3>${feed.map((x) => `<div class="feed-row"><b>${x.nemesis ? '😈 ' : ''}${esc(x.name)}</b> <small class="muted">${x.ts ? ago(x.ts) : 'descansa hoy'}</small><div>“${esc(x.text)}”</div></div>`).join('')}</div>` : ''}
     <div class="panel" style="padding:6px">
-      ${list.map((p, i) => `<div class="league-row ${p.me ? 'me' : ''} ${i < 3 ? 'top' : ''}">
+      ${list.map((p, i) => `<div class="league-row ${p.me ? 'me' : ''} ${i < 3 ? 'top' : ''} ${p.nemesis ? 'nemesis' : ''}">
         <div class="pos">${i + 1}</div>
-        <div><span class="rk" style="color:${(P.RANK_TABLE.find((r) => r.id === p.rank) || P.RANK_TABLE[0]).color}">${p.rank}</span>${esc(p.name)}${p.me ? ' (vos)' : ''}<small>${p.me ? 'tu progreso' : ago(p.lastActive)}</small></div>
+        <div><span class="rk" style="color:${(P.RANK_TABLE.find((r) => r.id === p.rank) || P.RANK_TABLE[0]).color}">${p.rank}</span>${esc(p.name)}${p.me ? ' (vos)' : ''}${p.nemesis ? ' 😈' : ''}<small>${p.me ? 'tu progreso' : `${p.nemesis ? 'tu némesis · ' : ''}${ago(p.lastActive)}`}</small></div>
         <div class="sc">${S.fmt(p.score)}</div>
       </div>`).join('')}
     </div>
@@ -1368,6 +1432,7 @@ function renderSettings() {
       <div class="field"><span>Sensibilidad de golpes</span><input type="range" id="set-sens" min="0.5" max="1.5" step="0.1" value="${s.sensitivity}"></div>
       <div class="field"><span>Voz de avisos</span><input type="checkbox" id="set-voice" ${s.voice ? 'checked' : ''}></div>
       <div class="field"><span>Sonidos</span><input type="checkbox" id="set-sound" ${s.sound ? 'checked' : ''}></div>
+      <div class="field"><span>Fantasma del némesis en los portales</span><input type="checkbox" id="set-ghost" ${s.ghost ? 'checked' : ''}></div>
       <div class="field"><span>Mostrar botones de prueba</span><input type="checkbox" id="set-test" ${s.testMode ? 'checked' : ''}></div>
     </div>
     <div class="panel">
@@ -1425,6 +1490,7 @@ function renderSettings() {
   bind('#set-voice', (el) => { s.voice = el.checked; });
   bind('#set-sound', (el) => { s.sound = el.checked; });
   bind('#set-test', (el) => { s.testMode = el.checked; });
+  bind('#set-ghost', (el) => { s.ghost = el.checked; });
   bind('#set-intro', (el) => { s.intro = el.value; });
   bind('#set-cine', (el) => { s.cinematics = el.checked; });
   $('#btn-intro').addEventListener('click', () => playOpening(true));

@@ -718,3 +718,19 @@ body:has(#fight:not(.hidden))::before, body:has(#fight:not(.hidden))::after { an
 .sysnote-l { min-height: 44px; padding: 10px 0 4px; font-size: 15px; line-height: 1.45; }
 .sysnote-l p { margin: 0 0 4px; }
 .sysnote-h { text-align: right; font-size: 11px; color: var(--muted); letter-spacing: .06em; }
+
+/* Rivales que se sienten personas */
+.pill.red { background: rgba(255,77,109,.1); border-color: rgba(255,77,109,.5); color: #ff4d6d; }
+.rival-card { border-color: rgba(255,77,109,.45); }
+.league-row.nemesis { background: rgba(255,77,109,.08); border-radius: 10px; }
+.feed-row { padding: 7px 2px; border-bottom: 1px solid rgba(255,255,255,.06); font-size: 13px; }
+.feed-row:last-child { border-bottom: 0; }
+.rival-ghost { margin: 6px 0 0; font-size: 11px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.12); border-radius: 8px; padding: 5px 7px; }
+.rival-ghost .gr { display: grid; grid-template-columns: 74px 1fr 44px; align-items: center; gap: 6px; }
+.rival-ghost .gr + .gr { margin-top: 3px; }
+.rival-ghost .gr span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #d9c8ff; }
+.rival-ghost .gr i { display: block; height: 6px; border-radius: 3px; background: rgba(190,160,255,.7); }
+.rival-ghost .gr.me span { color: #bfe9ff; }
+.rival-ghost .gr.me i { background: var(--glow, #4fc3ff); }
+.rival-ghost .gr b { text-align: right; font-variant-numeric: tabular-nums; }
+.record.muted { color: var(--muted); }
