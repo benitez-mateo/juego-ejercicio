@@ -1,7 +1,7 @@
 // Motor de la pelea contra el jefe. Recibe golpes, esquivas y guardia, y dibuja todo en un canvas.
 import { PunchDetector, DuckDetector, isGuard } from './detectors.js';
 import { sfx, say, vibrate } from './audio.js';
-import { artImage, preload } from './art.js';
+import { artImage, preload, preloadFolder } from './art.js';
 
 const ATTACKS = {
   duck: { label: '¡AGACHATE!', voice: 'Agachate', hint: 'Bajá con una sentadilla' },
@@ -64,6 +64,7 @@ export class Fight {
     this.duck = new DuckDetector();
     this.lastFrameT = performance.now();
     preload([['jefes', this.portal.boss.name], ['fondos', this.portal.tier?.id || 'normal']]);
+    if (this.portal.horde) preloadFolder('monstruos');
     this.bgSeed = Array.from({ length: 40 }, () => ({ x: Math.random(), y: Math.random(), s: Math.random() * 2 + 0.5, v: Math.random() * 0.02 + 0.005 }));
     this.startPhase('countdown', 4000);
     this.raf = requestAnimationFrame((t) => this.frame(t));
@@ -397,14 +398,32 @@ export class Fight {
     const { ctx } = this;
     const W = this.canvas.width, H = this.canvas.height;
     const hue = this.portal.boss.hue;
+    this.watchEnemy(now, W, H);
     ctx.save();
     const sx = (Math.random() - 0.5) * this.shake, sy = (Math.random() - 0.5) * this.shake;
     this.shake *= 0.85;
-    ctx.translate(sx, sy);
+    // Cámara: se acerca un poco con cada golpe y mucho en el golpe final.
+    const kc = this.killCam ? Math.max(0, 1 - (now - this.killCam.t) / this.killCam.ms) : 0;
+    const zoom = 1 + (this.bossFlash || 0) * 0.014 + Math.sin(kc * Math.PI) * 0.09;
+    ctx.translate(W / 2 + sx, H * 0.45 + sy);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-W / 2, -H * 0.45);
 
     this.drawBackground(now, W, H);
+    this.drawGodRays(now, W, H);
 
+    // El enemigo nuevo se materializa desde el portal.
+    const sp = this._spawnT ? Math.max(0, Math.min(1, (now - this._spawnT) / 500)) : 1;
+    ctx.save();
+    if (sp < 1) {
+      const e = 1 - (1 - sp) ** 3;
+      ctx.globalAlpha = e;
+      ctx.translate(W / 2, H * 0.45); ctx.scale(0.6 + 0.4 * e, 0.6 + 0.4 * e); ctx.translate(-W / 2, -H * 0.45);
+    }
     this.drawBoss(now, W, H);
+    ctx.restore();
+    if (sp < 1) this.drawSpawnFlash(sp, W, H);
+    this.drawDeathFx(now, W, H);
 
     // Puños del cazador
     this.fists = this.fists.filter((f) => now - f.t < 220);
@@ -447,21 +466,35 @@ export class Fight {
     }
     ctx.globalAlpha = 1;
 
-    // Números de daño
-    this.floaters = this.floaters.filter((f) => now - f.t < 900);
+    // Números de daño: saltan con rebote y caen en arco
+    this.floaters = this.floaters.filter((f) => now - f.t < 950);
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
     for (const f of this.floaters) {
-      const k = (now - f.t) / 900;
-      ctx.globalAlpha = 1 - k;
+      const k = (now - f.t) / 950;
+      f.dx ??= (Math.random() - 0.5) * W * 0.12;
+      const pop = k < 0.12 ? 0.6 + (k / 0.12) * 0.7 : 1.3 - Math.min(0.3, (k - 0.12) * 1.5);
+      const size = Math.round(W * (f.big ? 0.08 : 0.055) * pop);
+      const x = f.x + f.dx * k, y = f.y - H * 0.09 * Math.sin(Math.min(1, k * 1.4) * Math.PI * 0.6) + (k > 0.6 ? (k - 0.6) * H * 0.06 : 0);
+      ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
+      ctx.font = `italic 900 ${size}px "Chakra", system-ui, sans-serif`;
+      ctx.strokeStyle = 'rgba(5, 3, 15, 0.85)'; ctx.lineWidth = size * 0.18;
+      ctx.strokeText(f.text, x, y);
+      if (f.big) { ctx.shadowColor = f.color; ctx.shadowBlur = size * 0.6; }
       ctx.fillStyle = f.color;
-      ctx.font = `900 ${Math.round(W * (f.big ? 0.075 : 0.055))}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 4;
-      ctx.strokeText(f.text, f.x, f.y - k * H * 0.08);
-      ctx.fillText(f.text, f.x, f.y - k * H * 0.08);
+      ctx.fillText(f.text, x, y);
+      ctx.shadowBlur = 0;
     }
     ctx.globalAlpha = 1;
 
+    this.drawFog(now, W, H);
     this.drawVignette(W, H);
+    if (this.hp > 0 && this.hp < 35 && !this.ended) { // latido rojo con poca vida
+      const beat = Math.max(0, Math.sin(now / 160)) ** 8;
+      const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.7);
+      v.addColorStop(0, 'rgba(255,0,40,0)'); v.addColorStop(1, `rgba(255,0,40,${0.25 + beat * 0.35})`);
+      ctx.fillStyle = v; ctx.fillRect(-20, -20, W + 40, H + 40);
+    }
 
     // Ataque en preparación
     this.drawAttack(now, W, H);
@@ -476,29 +509,196 @@ export class Fight {
       ctx.strokeRect(0, 0, W, H);
     }
 
-    // Cartel grande
+    ctx.setTransform(1, 0, 0, 1, 0, 0); // carteles y franjas sin zoom ni temblor
+    // Cartel grande: franja de luz que cruza la pantalla y título con brillo
     if (this.banner) {
       const b = this.banner;
       const k = (now - b.t) / b.ms;
       if (k > 1) this.banner = null;
       else {
-        const pop = Math.min(1, k * 6);
-        ctx.globalAlpha = k > 0.8 ? (1 - k) * 5 : 1;
+        const pop = Math.min(1, k * 7);
+        const out = k > 0.82 ? (1 - k) / 0.18 : 1;
+        const y = H * 0.66;
+        const bandH = W * (b.sub ? 0.2 : 0.15) * Math.min(1, k * 10);
+        ctx.globalAlpha = out;
+        const band = ctx.createLinearGradient(0, 0, W, 0);
+        band.addColorStop(0, 'rgba(0,0,0,0)'); band.addColorStop(0.5, 'rgba(5,3,15,0.72)'); band.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = band; ctx.fillRect(0, y - bandH * 0.62, W, bandH);
+        const edge = ctx.createLinearGradient(0, 0, W, 0);
+        edge.addColorStop(0, 'rgba(0,0,0,0)'); edge.addColorStop(0.5, b.color); edge.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = edge;
+        const ew = W * Math.min(1, k * 4);
+        ctx.fillRect(W / 2 - ew / 2, y - bandH * 0.62, ew, Math.max(2, W * 0.004));
+        ctx.fillRect(W / 2 - ew / 2, y + bandH * 0.38, ew, Math.max(2, W * 0.004));
         ctx.textAlign = 'center';
-        ctx.font = `900 italic ${Math.round(W * 0.11 * (0.7 + 0.3 * pop))}px system-ui, sans-serif`;
-        ctx.shadowColor = b.color; ctx.shadowBlur = 25;
+        const size = Math.round(W * 0.105 * (1.35 - 0.35 * pop));
+        ctx.font = `italic 900 ${size}px "Chakra", system-ui, sans-serif`;
+        ctx.shadowColor = b.color; ctx.shadowBlur = 30;
         ctx.fillStyle = b.color;
-        ctx.fillText(b.title, W / 2, H * 0.66);
+        ctx.fillText(b.title, W / 2 + (1 - pop) * W * 0.1, y);
         ctx.shadowBlur = 0;
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.globalAlpha = out * (1 - pop) ;
+        ctx.fillText(b.title, W / 2 + (1 - pop) * W * 0.1, y);
+        ctx.globalAlpha = out;
         if (b.sub) {
-          ctx.font = `600 ${Math.round(W * 0.042)}px system-ui, sans-serif`;
+          ctx.font = `600 ${Math.round(W * 0.042)}px "Chakra", system-ui, sans-serif`;
           ctx.fillStyle = '#e8f4ff';
-          ctx.fillText(b.sub, W / 2, H * 0.66 + W * 0.075);
+          ctx.fillText(b.sub, W / 2, y + W * 0.07);
         }
         ctx.globalAlpha = 1;
       }
     }
+    this.drawLetterbox(now, W, H);
     ctx.restore();
+  }
+
+  // ---------- Efectos de cine ----------
+  // Detecta cuándo cae un enemigo (o aparece uno nuevo) para disparar los efectos.
+  watchEnemy(now, W, H) {
+    const e = this.enemy || null;
+    if (e !== this._seenEnemy) {
+      const prev = this._seenEnemy;
+      if (prev) this.startDeath(prev, now, W, H);
+      if (e && prev !== undefined) this._spawnT = now + (prev?.boss ? 1100 : e.boss ? 300 : 120);
+      this._seenEnemy = e;
+    }
+    if (!this.portal.horde && this.bossHp <= 0 && !this._koDone) { this._koDone = true; this.startDeath({ boss: true, look: this.portal.boss }, now, W, H); }
+  }
+
+  startDeath(prev, now, W, H) {
+    const big = !!prev.boss;
+    const hue = prev.look?.hue ?? this.portal.boss.hue;
+    this.deaths ||= [];
+    const look = prev.look || {};
+    this.deaths.push({ t: now, big, hue, img: big && look.shape !== 'swarm' ? artImage('jefes', look.name || prev.name) : null });
+    const cx = W / 2, cy = H * 0.42;
+    for (let i = 0; i < (big ? 140 : 45); i++) {
+      const a = Math.random() * Math.PI * 2, v = (big ? 4 : 2) + Math.random() * (big ? 16 : 9);
+      this.particles.push({ x: cx + (Math.random() - 0.5) * W * 0.3, y: cy + (Math.random() - 0.5) * H * 0.25, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 3, life: 1.2, color: `hsl(${hue + Math.random() * 40}, 100%, ${60 + Math.random() * 30}%)`, r: 1 + Math.random() * (big ? 5 : 3) });
+    }
+    if (big) { this.killCam = { t: now, ms: 1600 }; this.shake = 30; this.whiteFlash = 1; }
+    else this.whiteFlash = Math.max(this.whiteFlash || 0, 0.35);
+  }
+
+  drawDeathFx(now, W, H) {
+    const { ctx } = this;
+    this.deaths = (this.deaths || []).filter((d) => now - d.t < (d.big ? 1600 : 700));
+    for (const d of this.deaths) {
+      const ms = d.big ? 1600 : 700;
+      const k = (now - d.t) / ms;
+      const cx = W / 2, cy = H * 0.42;
+      if (d.img && k < 0.65) { // el jefe se desintegra en luz
+        const kk = k / 0.65;
+        const h = H * 0.62 * (1 + kk * 0.15), w = h * (d.img.width / d.img.height);
+        const x = W / 2 - w / 2 + (Math.random() - 0.5) * W * 0.03 * (1 - kk), y = H * 0.44 - h / 2 - kk * H * 0.04;
+        ctx.save();
+        ctx.globalAlpha = 1 - kk;
+        ctx.drawImage(d.img, x, y, w, h);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = Math.min(1, kk * 3) * (1 - kk);
+        ctx.drawImage(d.img, x, y, w, h); ctx.drawImage(d.img, x, y, w, h);
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < (d.big ? 3 : 1); i++) { // anillos de energía
+        const kk = Math.max(0, k * (d.big ? 1.4 : 1) - i * 0.12);
+        if (kk <= 0 || kk >= 1) continue;
+        ctx.strokeStyle = `hsla(${d.hue + 20}, 100%, 75%, ${(1 - kk) * 0.9})`;
+        ctx.lineWidth = W * 0.02 * (1 - kk);
+        const rr = d.big ? 0.9 : 0.45;
+        ctx.beginPath(); ctx.ellipse(cx, cy, W * rr * kk, W * rr * 0.6 * kk, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      if (d.big && k < 0.7) { // rayos de luz que salen del cuerpo
+        const a = (1 - k / 0.7);
+        for (let i = 0; i < 14; i++) {
+          const ang = (i / 14) * Math.PI * 2 + now / 900;
+          const len = Math.max(W, H) * (0.4 + 0.6 * Math.min(1, k * 4));
+          const g = ctx.createLinearGradient(cx, cy, cx + Math.cos(ang) * len, cy + Math.sin(ang) * len);
+          g.addColorStop(0, `hsla(${d.hue + 30}, 100%, 85%, ${0.5 * a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.moveTo(cx, cy);
+          ctx.lineTo(cx + Math.cos(ang - 0.06) * len, cy + Math.sin(ang - 0.06) * len);
+          ctx.lineTo(cx + Math.cos(ang + 0.06) * len, cy + Math.sin(ang + 0.06) * len);
+          ctx.closePath(); ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+    if (this.whiteFlash > 0.02) {
+      ctx.fillStyle = `rgba(255, 250, 240, ${this.whiteFlash * 0.75})`;
+      ctx.fillRect(-W, -H, W * 3, H * 3);
+      this.whiteFlash *= 0.88;
+    }
+  }
+
+  drawSpawnFlash(sp, W, H) {
+    const { ctx } = this;
+    const cx = W / 2, cy = H * 0.42;
+    const r = W * (0.1 + sp * 0.6);
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, `rgba(255,255,255,${0.6 * (1 - sp)})`);
+    g.addColorStop(0.5, `hsla(${this.portal.boss.hue}, 100%, 70%, ${0.35 * (1 - sp)})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = g;
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2); ctx.restore();
+  }
+
+  // Rayos de luz que salen del portal, detrás del enemigo.
+  drawGodRays(now, W, H) {
+    const { ctx } = this;
+    const hue = this.portal.boss.hue;
+    const cx = W / 2, cy = H * 0.3;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 7; i++) {
+      const ang = Math.PI / 2 + Math.sin(now / 3000 + i * 1.7) * 0.9;
+      const w = 0.05 + 0.04 * Math.sin(now / 1700 + i);
+      const len = H * 0.9;
+      const g = ctx.createLinearGradient(cx, cy, cx + Math.cos(ang) * len, cy + Math.sin(ang) * len);
+      g.addColorStop(0, `hsla(${hue + 20}, 100%, 75%, ${0.1 + 0.05 * Math.sin(now / 800 + i)})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(ang - w) * len, cy + Math.sin(ang - w) * len);
+      ctx.lineTo(cx + Math.cos(ang + w) * len, cy + Math.sin(ang + w) * len);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Niebla baja que se mueve por delante del enemigo.
+  drawFog(now, W, H) {
+    const { ctx } = this;
+    const hue = this.portal.boss.hue;
+    ctx.save();
+    for (let i = 0; i < 3; i++) {
+      const x = ((now / (9000 + i * 4000)) % 1) * W * 2 - W * 0.5 + i * W * 0.4;
+      const y = H * (0.8 + i * 0.06);
+      const r = W * (0.55 + i * 0.15);
+      for (const xx of [x - W * 1.5, x, x + W * 1.5]) {
+        const g = ctx.createRadialGradient(xx, y, 0, xx, y, r);
+        g.addColorStop(0, `hsla(${hue}, 40%, 60%, ${0.1 - i * 0.02})`);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(xx - r, y - r, r * 2, r * 2);
+      }
+    }
+    ctx.restore();
+  }
+
+  // Franjas negras de cine en los momentos grandes.
+  drawLetterbox(now, W, H) {
+    const { ctx } = this;
+    const kc = this.killCam ? (now - this.killCam.t) / this.killCam.ms : 1;
+    const target = kc < 1 ? Math.sin(Math.min(1, kc) * Math.PI) : 0;
+    this._lb = (this._lb || 0) + (target - (this._lb || 0)) * 0.15;
+    if (this._lb < 0.01) return;
+    const h = H * 0.09 * this._lb;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(-W, -H, W * 3, H + h);
+    ctx.fillRect(-W, H - h, W * 3, H + h);
   }
 
   // Fondo del portal: cielo, remolino detrás del jefe, piso con grilla y partículas.
@@ -667,12 +867,15 @@ export class Fight {
     if (!this.attack) return;
     const { ctx } = this;
     const k = (now - this.attack.start) / (this.attack.impact - this.attack.start);
-    ctx.fillStyle = `rgba(255, 40, 80, ${0.12 + 0.18 * Math.abs(Math.sin(now / 90))})`;
+    const pulse = 0.35 + 0.35 * Math.abs(Math.sin(now / 90));
+    const edge = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.25, W / 2, H / 2, Math.max(W, H) * 0.7);
+    edge.addColorStop(0, 'rgba(255,40,80,0)'); edge.addColorStop(1, `rgba(255,40,80,${pulse})`);
+    ctx.fillStyle = edge;
     ctx.fillRect(-20, -20, W + 40, H + 40);
     // Anillo que se cierra
     ctx.strokeStyle = '#ff4d6d';
     ctx.lineWidth = W * 0.015;
-    ctx.beginPath(); ctx.arc(W / 2, H * 0.5, W * 0.5 * (1 - k) + W * 0.05, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(W / 2, H * 0.5, Math.max(0, W * 0.5 * (1 - k) + W * 0.05), 0, Math.PI * 2); ctx.stroke();
   }
 
   drawBoss(now, W, H) {
@@ -685,8 +888,8 @@ export class Fight {
     const s = Math.min(W, H * 0.75) * 0.0028 * (b.scale || 1); // escala
     const cy = H * 0.42 + breathe - (charging ? H * 0.02 : 0);
     const dead = this.bossHp <= 0;
-    const img = b.shape !== 'swarm' && artImage('jefes', b.name);
-    if (img) return this.drawArt(img, now, W, H, { hue, dead, charging });
+    const img = b.shape !== 'swarm' && (artImage('jefes', b.name) || artImage('monstruos', b.name));
+    if (img) return this.drawArt(img, now, W, H, { hue, dead, charging, hK: 0.62 * Math.max(0.8, b.scale || 1), cyK: b.scale && b.scale < 1 ? 0.47 : 0.44 });
     ctx.save();
     ctx.translate(cx, cy);
     if (dead) { ctx.globalAlpha = Math.max(0, 1 - (now - (this._deadT ||= now)) / 2000); }

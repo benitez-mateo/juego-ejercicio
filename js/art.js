@@ -27,3 +27,11 @@ export function artImage(folder, name) {
 
 // Precarga las imágenes de una pelea para que no aparezcan de golpe.
 export function preload(list) { list.forEach(([f, n]) => artImage(f, n)); }
+
+// Precarga todas las imágenes de una carpeta (por ejemplo, todos los monstruos).
+export function preloadFolder(folder) {
+  Object.values(manifest[folder] || {}).forEach((file) => {
+    const url = `assets/arte/${folder}/${file}`;
+    if (!cache.has(url)) { const img = new Image(); img.src = url; cache.set(url, img); }
+  });
+}
