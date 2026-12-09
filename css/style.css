@@ -734,3 +734,5 @@ body:has(#fight:not(.hidden))::before, body:has(#fight:not(.hidden))::after { an
 .rival-ghost .gr.me i { background: var(--glow, #4fc3ff); }
 .rival-ghost .gr b { text-align: right; font-variant-numeric: tabular-nums; }
 .record.muted { color: var(--muted); }
+.ex-tag { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+.ex-tag.main { color: var(--gold, #ffd23f); }

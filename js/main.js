@@ -15,6 +15,7 @@ import { artUrl, heroLayers } from './art.js';
 import { iconize } from './icons.js';
 import * as Notice from './notices.js';
 import * as Cine from './cinematics.js';
+import * as Tr from './training.js';
 import { openEvaluation, closeEvaluation, evalInput, evalOpen, openWarmup } from './eval.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -25,6 +26,7 @@ let st = S.load();
 function prepareState() {
   if (!st.base) st.base = Base.newBase();
   st.skills ||= {};
+  Tr.ensureTraining(st);
   st.league ||= { week: '', above: [] };
   st.settings.ghost ??= true; // fantasma del némesis en los portales
   P.ensureGuild(st);
@@ -503,9 +505,9 @@ function sessionPlan() {
     }
   }
   if (st.base.raid?.state === 'active') steps.push({ kind: 'raid', label: '🛡️ Defender la base', min: fightMinutes('raid') });
-  const plan = todaysStrength(st, lv('fuerza'));
+  const plan = todaysStrength(st);
   const total = plan.reduce((a, e) => a + e.sets, 0);
-  if (st.strength.done.length < total) steps.push({ kind: 'fuerza', label: '💪 Misión de fuerza', min: Math.max(4, (total - st.strength.done.length) * 1.6) });
+  if (setsDone(plan) < total) steps.push({ kind: 'fuerza', label: '💪 Misión de fuerza', min: Math.max(4, (total - setsDone(plan)) * 1.6) });
   // La evaluación va primero (descansado, nunca después de pelear) y todo arranca con calentamiento.
   const ev = P.evalAvailable(st);
   if (ev.ready && !ev.triedToday && !foughtToday()) steps.unshift({ kind: 'eval', label: `🏛️ Evaluación rango ${P.RANK_TABLE[ev.target].id}`, min: 12 });
@@ -1136,23 +1138,27 @@ function endFight(sum) {
 // ---------- Fuerza ----------
 let setRestTimer = null;
 function renderStrength() {
-  const plan = todaysStrength(st, lv('fuerza'));
+  const plan = todaysStrength(st);
   const done = st.strength.done;
   const countFor = (id) => done.filter((x) => x === id).length;
   const total = plan.reduce((a, e) => a + e.sets, 0);
-  const finished = done.length >= total;
+  const nDone = setsDone(plan);
+  const finished = nDone >= total;
   $('#tab-fuerza').innerHTML = `
     <div class="header"><div><div class="logo">FUERZA</div><div class="hunter-name">Entrenamiento del día · Nivel de fuerza ${lv('fuerza')}</div></div></div>
     ${session && session.steps[session.idx]?.kind === 'fuerza' ? `<div class="panel session"><div class="row"><span>⚡ Paso ${session.idx + 1} de ${session.steps.length} de tu sesión</span><button class="mini" data-session-end>Terminar sesión</button></div><div class="small muted">Cuando completes las series se cierra sola con el resumen.</div></div>` : ''}
     <div class="panel">
       <h3>Misión de fuerza</h3>
+      <div class="small" style="margin-bottom:6px">${esc(Tr.dayLabel(st))}</div>
       <p class="small muted" style="margin-top:0">Sin saltos ni ruido. Usá la colchoneta y la silla. No gasta energía: podés hacerla aunque no te queden portales.</p>
       ${plan.some((e) => /silla/i.test(e.name + e.tip)) ? '<p class="small" style="color:#ffb86b">🪑 Silla firme, sin rueditas y apoyada contra la pared.</p>' : ''}
       ${plan.map((e) => {
         const n = countFor(e.id);
         return `<div class="ex">
+          <div class="ex-tag ${e.main ? 'main' : ''}">${Tr.GROUP_NAMES[e.group] || ''} · ${e.main ? `Principal · escalón ${e.rung}/${e.rungs}` : 'Accesorio'}</div>
           <div class="row"><b>${esc(e.name)}</b><span class="pill">${e.target} ${e.unit === 'seg' ? 'seg' : 'reps'}</span></div>
           <p>${esc(e.tip)}</p>
+          ${e.main ? `<p class="small muted">Rango ${e.lo}–${e.hi}${e.unit === 'seg' ? ' s' : ''}. Completá las 3 series y la próxima sube${e.nextName ? `; al llegar a ${e.hi} pasás a ${esc(e.nextName)}` : ''}.${(st.strength.counts?.[e.id] || []).length ? ` Hoy: ${st.strength.counts[e.id].join(' · ')}` : ''}</p>` : ''}
           <div class="sets">${Array.from({ length: e.sets }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}
             ${n < e.sets && CAMERA_EXERCISES[e.id] ? `<button class="btn primary" data-cam="${e.id}">📷 Contar</button>` : ''}
             <button class="btn ${n >= e.sets ? 'ghost' : CAMERA_EXERCISES[e.id] ? '' : 'primary'}" data-set="${e.id}" ${n >= e.sets ? 'disabled' : ''}>${n >= e.sets ? 'Listo' : 'Serie hecha'}</button>
@@ -1161,27 +1167,40 @@ function renderStrength() {
       }).join('')}
     </div>
     <div class="panel">
-      <div class="row"><span>${finished ? '¡Misión de fuerza completa!' : `${done.length} de ${total} series`}</span><span class="pill ${st.strength.claimed ? 'green' : 'gold'}">${st.strength.claimed ? 'Cobrado' : '+15 💎 +40 🔩'}</span></div>
-      <div class="bar green" style="margin-top:8px"><i style="width:${(done.length / total) * 100}%"></i></div>
+      <div class="row"><span>${finished ? '¡Misión de fuerza completa!' : `${nDone} de ${total} series`}</span><span class="pill ${st.strength.claimed ? 'green' : 'gold'}">${st.strength.claimed ? 'Cobrado' : '+15 💎 +40 🔩'}</span></div>
+      <div class="bar green" style="margin-top:8px"><i style="width:${(nDone / total) * 100}%"></i></div>
     </div>
-    <p class="small muted">Cada serie suma XP de FUERZA. Con 📷 la cámara cuenta tus repeticiones y la serie vale un 50% más.</p>
+    <p class="small muted">Cada serie suma XP de FUERZA. Con 📷 la cámara cuenta tus repeticiones y la serie vale un 50% más. Los principales suben con lo que la cámara cuenta: si una serie queda corta, repetís ese número la próxima.</p>
   `;
   document.querySelectorAll('[data-session-end]').forEach((b) => b.addEventListener('click', () => showSessionSummary()));
   document.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => { unlock(); openRepCam(plan.find((e) => e.id === b.dataset.cam), plan); }));
   document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => { unlock(); completeSet(plan, b.dataset.set, false); }));
 }
 
-function completeSet(plan, id, verified) {
+// Series hechas hoy que pertenecen al plan del día.
+function setsDone(plan) {
+  return plan.reduce((a, e) => a + Math.min(e.sets, st.strength.done.filter((x) => x === e.id).length), 0);
+}
+
+function completeSet(plan, id, verified, count) {
   const total = plan.reduce((a, e) => a + e.sets, 0);
+  const ex = plan.find((e) => e.id === id);
   {
     st.strength.done.push(id);
+    st.strength.counts ||= {};
+    (st.strength.counts[id] ||= []).push(count ?? ex.target);
+    st.training.trainedOnPlan = true;
+    if (st.strength.counts[id].length === ex.sets) {
+      const prog = Tr.onExerciseDone(st, ex, st.strength.counts[id]);
+      if (prog && prog.kind !== 'keep') setTimeout(() => toast(prog.text, 3500), 2300);
+    }
     const up = addStats({ fuerza: verified ? 12 : 8 });
     addToSession({ fuerza: up.real.fuerza, sets: 1 });
     logDay({ sets: 1 });
     if (up.ups.length) { Notice.notify('SUBISTE DE NIVEL', up.ups.map((x) => x.replace(/^\S+ /, '')), '#4fc3ff'); Notice.flush(); }
     S.markTrained();
     sfx.coin();
-    const allDone = st.strength.done.length >= total;
+    const allDone = setsDone(plan) >= total;
     if (allDone && !st.strength.claimed) {
       st.strength.claimed = true;
       const bonus = addStats({ fuerza: 40 });
@@ -1271,7 +1290,7 @@ function finishRepSet(auto) {
   if (ok) {
     sfx.win();
     toast(`✅ ${count} ${CAMERA_EXERCISES[ex.id].hold ? 'segundos' : 'repeticiones'} verificadas`, 2000);
-    completeSet(plan, ex.id, true);
+    completeSet(plan, ex.id, true, count);
   } else {
     toast(`La cámara contó ${count}. Necesitás al menos ${Math.ceil(ex.target * 0.6)} para que cuente la serie.`, 3000);
   }

@@ -84,6 +84,17 @@ export const EXERCISES = [
   { id: 'remo', name: 'Remo a un brazo con mancuerna (por brazo)', unit: 'reps', base: 12, max: 20, group: 'tiron', tip: 'Mano y rodilla en la silla, espalda recta. Subí rápido, 1 s arriba apretando la espalda, bajá en 3 s.' },
   { id: 'vuelos', name: 'Vuelos posteriores inclinado', unit: 'reps', base: 12, max: 20, group: 'tiron', tip: 'Inclinado hacia adelante, una mancuerna en cada mano. Abrí los brazos hacia los costados, lento, apretando atrás de los hombros.' },
   { id: 'ytw', name: 'Y-T-W boca abajo', unit: 'seg', base: 30, max: 60, group: 'tiron', tip: 'Boca abajo en la colchoneta. Brazos en Y, después T, después W, 5 s cada una, apretando la espalda.' },
+  { id: 'arquero', name: 'Flexiones arquero (por lado)', unit: 'reps', base: 5, group: 'empuje', tip: 'Manos bien abiertas. Bajá hacia un lado con ese brazo doblado y el otro casi estirado.' },
+  { id: 'pseudo', name: 'Pseudoplancha (flexión con manos a la cintura)', unit: 'reps', base: 6, group: 'empuje', tip: 'Manos a la altura de la cintura, dedos hacia afuera, cuerpo inclinado hacia adelante. Lento.' },
+  { id: 'remo2', name: 'Remo inclinado con dos mancuernas', unit: 'reps', base: 12, group: 'tiron', tip: 'Inclinado a 45°, espalda recta. Llevá los codos atrás, 1 s arriba, bajá en 3 s.' },
+  { id: 'remopausa', name: 'Remo a un brazo con pausa (por brazo)', unit: 'reps', base: 10, group: 'tiron', tip: 'Como el remo a un brazo, pero 2 s arriba y bajada en 4 s.' },
+  { id: 'remo10', name: 'Remo a un brazo con las dos mancuernas (10 kg)', unit: 'reps', base: 10, group: 'tiron', tip: 'Agarrá las dos mancuernas juntas con una mano. Mano y rodilla en la silla, bajada en 3 s.' },
+  { id: 'bulgmanc', name: 'Búlgara con mancuernas (por pierna)', unit: 'reps', base: 8, group: 'piernas', tip: 'Una mancuerna en cada mano, pie de atrás en la silla. Bajá lento sin golpear la rodilla.' },
+  { id: 'pistol', name: 'Sentadilla a una pierna a la silla (por pierna)', unit: 'reps', base: 5, group: 'piernas', tip: 'Parado delante de la silla, bajá con una pierna hasta sentarte suave y subí sin impulso.' },
+  { id: 'goblet', name: 'Sentadilla goblet', unit: 'reps', base: 12, group: 'piernas', tip: 'Una mancuerna contra el pecho, bajá con la espalda recta y los talones apoyados.' },
+  { id: 'rumano', name: 'Peso muerto rumano a una pierna (por pierna)', unit: 'reps', base: 8, group: 'piernas', tip: 'Mancuerna en la mano contraria, cadera atrás, espalda recta. Apoyate en la pared si perdés el equilibrio.' },
+  { id: 'planchapata', name: 'Plancha con brazo o pierna levantada', unit: 'seg', base: 30, group: 'core', tip: 'En plancha, levantá un brazo o una pierna y cambiá cada 10 s sin que gire la cadera.' },
+  { id: 'planchalarga', name: 'Plancha larga (brazos adelantados)', unit: 'seg', base: 20, group: 'core', tip: 'Antebrazos más adelante que los hombros. Más difícil: abdomen y glúteos bien apretados.' },
   { id: 'bulg', name: 'Sentadilla búlgara (por pierna)', unit: 'reps', base: 8, group: 'piernas', tip: 'Pie de atrás sobre la silla. Bajá lento, sin golpear la rodilla.' },
   { id: 'sent313', name: 'Sentadilla lenta 3-1-3', unit: 'reps', base: 12, group: 'piernas', tip: '3 segundos para bajar, 1 abajo, 3 para subir.' },
   { id: 'zancada', name: 'Zancada hacia atrás (por pierna)', unit: 'reps', base: 10, group: 'piernas', tip: 'Paso atrás suave, apoyando la punta sin hacer ruido.' },
@@ -95,15 +106,5 @@ export const EXERCISES = [
   { id: 'hollow', name: 'Hollow hold', unit: 'seg', base: 25, group: 'core', tip: 'Boca arriba, zona lumbar pegada al piso, brazos y piernas estirados.' },
 ];
 
-// Rutina de fuerza del día: empuje, tirón (espalda, para equilibrar el boxeo), piernas y core, 3 series cada uno.
-// El remo sale 2 de cada 3 días: es el tirón principal.
-export function todaysStrength(state, fuerzaLevel) {
-  const r = rng('fuerza-' + dayKey());
-  const by = (g) => EXERCISES.filter((e) => e.group === g);
-  const scale = 1 + (fuerzaLevel - 1) * 0.08;
-  return ['empuje', 'tiron', 'piernas', 'core'].map((g) => {
-    const e = g === 'tiron' && r() < 0.67 ? EXERCISES.find((x) => x.id === 'remo') : pick(r, by(g));
-    const target = Math.min(e.max || Infinity, Math.round(e.base * scale));
-    return { ...e, target, sets: 3 };
-  });
-}
+// La rutina de fuerza del día vive en training.js (escaleras de variantes y rotación).
+export { todaysPlan as todaysStrength } from './training.js';
