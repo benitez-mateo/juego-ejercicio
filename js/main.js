@@ -609,7 +609,11 @@ function updateHud(f, now) {
   $('#hud-boss-hp').textContent = `${S.fmt(f.bossHp)} / ${S.fmt(f.bossMax)}`;
   $('#hud-hp').style.width = `${f.hp}%`;
   $('#hud-hp-n').textContent = f.hp;
-  $('#hud-combo').textContent = f.combo >= 2 ? `Combo x${f.combo}` : '';
+  const comboEl = $('#hud-combo'), comboTxt = f.combo >= 2 ? `Combo x${f.combo}` : '';
+  if (comboEl.textContent !== comboTxt) {
+    comboEl.textContent = comboTxt;
+    if (comboTxt) comboEl.animate([{ transform: 'scale(1.35) skewX(-8deg)', filter: 'brightness(2)' }, { transform: 'none', filter: 'none' }], { duration: 220, easing: 'ease-out' });
+  }
   $('#hud-pps').textContent = f.stats.punches ? `Golpes: ${f.stats.punches} · Récord ${f.stats.bestPps.toFixed(1)}/s` : '';
   const left = Math.max(0, f.phaseEnd - now);
   $('#hud-round').textContent = f.phase === 'countdown' ? 'PREPARATE' : `RONDA ${f.round}/${f.settings.rounds}`;
@@ -779,8 +783,10 @@ function endFight(sum) {
     : `<div class="record" style="color:var(--muted)">A la oleada le queda ${S.fmt(st.base.raid?.hp || 0)} de vida. Podés volver a defender cuando quieras.</div>`;
   const color = { win: 'var(--gold)', escape: 'var(--violet)', lose: 'var(--red)' }[sum.result];
   const pct = Math.round((1 - sum.bossLeft / sum.bossMax) * 100);
+  const resArt = artUrl('jefes', sum.portal.boss.name) || artUrl('fondos', sum.portal.tier?.id || 'normal');
   $('#results-inner').innerHTML = `
-    <div class="result-title" style="color:${color}">${title}</div>
+    ${resArt ? `<div class="result-art ${sum.result}" style="background-image:url(${resArt})"></div>` : ''}
+    <div class="result-title ${sum.result}" style="color:${color}">${title}</div>
     <div class="result-sub">${esc(sum.portal.boss.name)} · ${pct}% de daño</div>
     ${raidLine}
     ${ringLine}
@@ -811,6 +817,7 @@ function endFight(sum) {
     <button class="btn primary" id="btn-results-ok">Continuar</button>
   `;
   $('#results').classList.remove('hidden');
+  countUp('#results-inner .kv b');
   if (up.rankUp && st.settings.cinematics) Cine.rankUp(P.hunterRank(st));
   $('#btn-results-ok').addEventListener('click', () => {
     $('#results').classList.add('hidden');
@@ -1186,6 +1193,27 @@ function renderSettings() {
     S.save();
     toast('Progreso borrado');
     showTab('inicio');
+  });
+}
+
+// Los números de los resultados suben de 0 a su valor, como en los juegos.
+function countUp(sel) {
+  document.querySelectorAll(sel).forEach((el, i) => {
+    const m = el.textContent.match(/^(\D*)([\d.,]+)(\D*)$/);
+    if (!m) return;
+    const dec = /^\d+[.,]\d$/.test(m[2]);
+    const sep = dec ? m[2][m[2].length - 2] : '';
+    const target = dec ? Number(m[2].replace(',', '.')) : Number(m[2].replace(/[.,]/g, ''));
+    if (!target) return;
+    const t0 = performance.now() + 250 + i * 90;
+    const fmt = (v) => m[1] + (dec ? v.toFixed(1).replace('.', sep) : S.fmt(Math.round(v))) + m[3];
+    el.textContent = fmt(0);
+    const step = (now) => {
+      const k = Math.min(1, Math.max(0, (now - t0) / 700));
+      el.textContent = fmt(target * (1 - (1 - k) ** 3));
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   });
 }
 

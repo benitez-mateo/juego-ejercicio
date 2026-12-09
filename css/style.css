@@ -541,3 +541,39 @@ body::after {
 .header.hero .logo { font-size: 34px; }
 .header.hero .hunter-name { color: #c9d6f0; text-shadow: 0 1px 6px #000; }
 @keyframes latidoPortal { 50% { opacity: .4; } }
+
+/* Resultados de película */
+#results { background: radial-gradient(ellipse at 50% 20%, rgba(80, 50, 160, .35), transparent 60%), var(--bg); }
+.results-inner { overflow: hidden; }
+.result-art { position: absolute; left: 0; right: 0; top: 0; height: 420px; background-size: cover; background-position: center 20%; opacity: .45; pointer-events: none;
+  -webkit-mask: linear-gradient(180deg, #000 30%, transparent 100%); mask: linear-gradient(180deg, #000 30%, transparent 100%);
+  animation: acercar 12s ease-out both; }
+.result-art.lose, .result-art.escape { filter: grayscale(.7) brightness(.6); }
+.results-inner > :not(.result-art) { position: relative; animation: aparecer .5s cubic-bezier(.2, .8, .2, 1) both; }
+.results-inner > :nth-child(3) { animation-delay: .25s; } .results-inner > :nth-child(4) { animation-delay: .35s; }
+.results-inner > :nth-child(5) { animation-delay: .45s; } .results-inner > :nth-child(6) { animation-delay: .55s; }
+.results-inner > :nth-child(n+7) { animation-delay: .65s; }
+.result-title { margin-top: 140px; font-size: 44px; animation: golpeTitulo .7s cubic-bezier(.2, 1.4, .3, 1) both !important; }
+.result-title::before { content: ""; position: absolute; left: calc(50% - 260px); top: calc(50% - 260px); width: 520px; height: 520px; z-index: -1; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, currentColor 0 4deg, transparent 4deg 18deg); opacity: .18; border-radius: 50%;
+  -webkit-mask: radial-gradient(circle, #000 10%, transparent 65%); mask: radial-gradient(circle, #000 10%, transparent 65%); animation: girar 30s linear infinite; }
+.result-title.lose::before, .result-title.escape::before { display: none; }
+@keyframes golpeTitulo { from { opacity: 0; transform: scale(2.2); letter-spacing: .4em; filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+.kv div { border-radius: 6px; background: linear-gradient(180deg, rgba(30, 40, 90, .55), rgba(14, 14, 36, .82)); }
+.kv b { font-variant-numeric: tabular-nums; }
+.rewards .pill { animation: aparecerPill .4s cubic-bezier(.2, 1.6, .3, 1) both; }
+.rewards .pill:nth-child(1) { animation-delay: .9s; } .rewards .pill:nth-child(2) { animation-delay: 1s; } .rewards .pill:nth-child(3) { animation-delay: 1.1s; }
+.rewards .pill:nth-child(4) { animation-delay: 1.2s; } .rewards .pill:nth-child(5) { animation-delay: 1.3s; }
+@keyframes aparecerPill { from { opacity: 0; transform: scale(.3); } }
+.record { animation: brilloRecord 2s ease-in-out infinite; }
+@keyframes brilloRecord { 50% { text-shadow: 0 0 14px currentColor; } }
+.results-inner > .record { animation: aparecer .5s cubic-bezier(.2, .8, .2, 1) .5s both, brilloRecord 2s 1s ease-in-out infinite; }
+
+/* HUD de pelea */
+.boss-box { background: linear-gradient(180deg, rgba(40, 8, 20, .7), rgba(10, 8, 25, .7)); box-shadow: 0 0 18px rgba(255, 45, 85, .25); }
+.boss-name { letter-spacing: .04em; text-shadow: 0 0 10px rgba(255, 77, 109, .6); }
+.bar.boss { height: 16px; border-radius: 3px; transform: skewX(-12deg); }
+.bar.boss > i { border-radius: 2px; box-shadow: 0 0 14px rgba(255, 45, 85, .8); }
+.bar.me { border-radius: 3px; transform: skewX(-12deg); }
+.combo { transform-origin: left center; background: linear-gradient(180deg, #ffffff, #7fd8ff 60%, #4f7bff); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 12px rgba(79, 195, 255, .8)); text-shadow: none; }
+#hud-wave { font-family: var(--display); letter-spacing: .08em; }

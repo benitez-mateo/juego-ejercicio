@@ -19,5 +19,12 @@
   },
   "inicio": {
     "cazador": "cazador.webp"
+  },
+  "monstruos": {
+    "caballero-hueco": "caballero-hueco.webp",
+    "esqueleto-guardian": "esqueleto-guardian.webp",
+    "goblin-de-las-ruinas": "goblin-de-las-ruinas.webp",
+    "golem-de-piedra": "golem-de-piedra.webp",
+    "lobo-sombrio": "lobo-sombrio.webp"
   }
 }
