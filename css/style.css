@@ -736,3 +736,16 @@ body:has(#fight:not(.hidden))::before, body:has(#fight:not(.hidden))::after { an
 .record.muted { color: var(--muted); }
 .ex-tag { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
 .ex-tag.main { color: var(--gold, #ffd23f); }
+
+/* Ejército */
+.ally { display: grid; grid-template-columns: 56px 1fr auto; gap: 10px; align-items: center; padding: 8px; margin-bottom: 8px; border: 1px solid rgba(120,180,255,.22); border-radius: 8px; background: rgba(10,16,34,.6); }
+.ally.in { border-color: var(--glow, #4fc3ff); box-shadow: 0 0 12px rgba(79,195,255,.25); }
+.ally.boss { border-color: rgba(255,210,63,.55); }
+.ally.locked { opacity: .5; grid-template-columns: 56px 1fr; }
+.ally-pic { position: relative; width: 56px; height: 56px; border-radius: 8px; display: grid; place-items: center; font-size: 30px; background: radial-gradient(circle, hsla(var(--h, 260), 80%, 45%, .45), rgba(0,0,0,.4)); background-size: cover; background-position: center; }
+.ally-pic i { position: absolute; bottom: -4px; right: -4px; font-style: normal; font-size: 10px; font-weight: 800; background: #0b1230; border: 1px solid rgba(255,255,255,.25); border-radius: 6px; padding: 1px 4px; }
+.ally-info b { display: block; font-size: 14px; }
+.ally-info small { display: block; font-size: 11px; }
+.ally-btns { display: grid; gap: 5px; }
+.ally-btns .mini { font-size: 11px; padding: 6px 8px; }
+.bar.thin { height: 5px; margin: 4px 0 2px; }

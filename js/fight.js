@@ -244,6 +244,27 @@ export class Fight {
   }
 
   // ---------- Fases ----------
+  // Aliados del ejército: cada guerrero del escuadrón ataca cada tanto.
+  updateAllies(now) {
+    if (!this.allies?.length || this.ended || this.bossHp <= 0) return;
+    this.allies.forEach((a, i) => {
+      a.next ??= now + a.every * (0.5 + 0.2 * i);
+      if (now < a.next) return;
+      a.next = now + a.every * (0.85 + Math.random() * 0.3);
+      const dmg = Math.round(this.combat.atk * a.mult);
+      this.bossHp = Math.max(0, this.bossHp - dmg);
+      this.stats.damage += dmg;
+      this.stats.allyDamage = (this.stats.allyDamage || 0) + dmg;
+      this.bossFlash = 0.6;
+      const W = this.canvas.width, H = this.canvas.height;
+      const x = W * (0.25 + 0.5 * Math.random()), y = H * 0.46;
+      this.burstParticles(x, y, 14, '#c9a6ff');
+      this.floaters.push({ x, y: y - 20, text: `${a.icon} ${fmtDmg(dmg)}`, t: now, color: '#d9c8ff' });
+      sfx.hit(false);
+      if (this.bossHp <= 0) this.onEnemyDown();
+    });
+  }
+
   startPhase(p, dur) {
     this.phase = p;
     this.phaseEnd = this.clock() + dur;
@@ -282,6 +303,7 @@ export class Fight {
       if (n !== this._cd && n <= 3 && n > 0) { this._cd = n; sfx.click(); say(String(n)); }
       if (left <= 0) this.startPhase('round', this.settings.roundSec * 1000);
     } else if (this.phase === 'round') {
+      this.updateAllies(now);
       this.stats.activeSec += (now - this.lastFrameT) / 1000;
       // Ráfaga
       if (!this.burstDone && !this.attack && now >= this.burstAt) {

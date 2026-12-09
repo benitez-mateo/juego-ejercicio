@@ -185,7 +185,7 @@ function gear(el, ctx) {
     <div class="panel">
       <h3>⚒️ Forja</h3>
       ${forja < 1
-        ? '<p class="small muted" style="margin:0">Construí la Forja en tu base para fabricar y mejorar equipo. Mientras tanto, los monstruos y jefes sueltan objetos.</p>'
+        ? '<p class="small muted" style="margin:0">La forja se abre con tu rango del Gremio. Mientras tanto, los monstruos y jefes sueltan objetos.</p>'
         : `<p class="small muted" style="margin-top:0">Forja nivel ${forja}: mejora hasta +${P.maxPlus(forja)}. Fabricar un objeto de tu nivel cuesta 🧩${fmt(craft.piezas)} y 💎${craft.cristales}.</p>
            <button class="btn" data-craft ${canCraft ? '' : 'disabled'}>Fabricar objeto al azar</button>`}
     </div>
