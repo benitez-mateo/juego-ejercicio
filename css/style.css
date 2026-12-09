@@ -223,3 +223,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .field input[type=checkbox] { width: 22px; height: 22px; accent-color: #4fc3ff; }
 
 .toast { position: fixed; left: 50%; bottom: calc(96px + var(--safe-b)); transform: translateX(-50%); z-index: 100; background: rgba(15, 20, 45, .95); border: 1px solid var(--glow); border-radius: 12px; padding: 10px 16px; font-weight: 700; box-shadow: 0 0 20px rgba(79,195,255,.4); max-width: 90vw; text-align: center; }
+
+/* Oleadas */
+.panel.raid.incoming { border-color: rgba(255, 154, 60, .6); box-shadow: 0 0 18px rgba(255, 154, 60, .2); }
+.panel.raid.incoming h3 { color: #ffb36b; }
+.panel.raid.active { border-color: var(--red); box-shadow: 0 0 22px rgba(255, 77, 109, .35); animation: alarm 1.6s ease-in-out infinite; }
+.panel.raid.active h3 { color: #ff8aa0; }
+.panel.raid.won { border-color: var(--gold); }
+.panel.raid.won h3 { color: var(--gold); }
+@keyframes alarm { 50% { box-shadow: 0 0 34px rgba(255, 77, 109, .6); } }

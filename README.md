@@ -9,6 +9,7 @@ Juego de navegador para entrenar en casa sin hacer ruido. Apoyás el celu a unos
 - **Misión diaria**, **racha** (podés descansar un día) y **liga semanal** contra cazadores rivales.
 - **Misión de fuerza** con ejercicios silenciosos (colchoneta y silla).
 - **Base** que se automatiza y produce recursos mientras no jugás.
+- **Oleadas**: cada uno o dos días atacan tu base. La defendés peleando (no gasta energía) o con la misión de fuerza; si no, te saquean. Torretas y muralla te preparan.
 
 ## Cómo probarlo en la computadora
 Cualquier servidor estático sirve, por ejemplo:

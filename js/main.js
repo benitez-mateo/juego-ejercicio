@@ -50,6 +50,59 @@ function checkMission() {
   }
 }
 
+// ---------- Oleadas ----------
+function raidCard() {
+  const b = st.base;
+  const r = Base.raidInfo(b);
+  if (!r) return '';
+  const name = `${r.type.icon} ${esc(r.type.name)}`;
+  if (r.state === 'incoming') {
+    if (r.in > 24 * 3600e3) return '';
+    return `<div class="panel raid incoming">
+      <h3>Oleada en camino</h3>
+      <div><b>${name}</b> llegan en <b data-raid-cd>${S.fmtDuration(r.in)}</b></div>
+      <div class="small muted" style="margin-top:4px">Vida estimada: ${S.fmt(r.hp)}. Cada nivel de 🗼 Torretas la debilita un 6%.</div>
+    </div>`;
+  }
+  if (r.state === 'active') {
+    return `<div class="panel raid active">
+      <h3>⚠️ ¡Tu base está bajo ataque!</h3>
+      <div><b>${name}</b> están saqueando. La producción está detenida.</div>
+      <div class="bar boss" style="margin-top:8px"><i style="width:${(r.hp / r.maxHp) * 100}%"></i></div>
+      <div class="small muted" style="margin-top:4px">${S.fmt(r.hp)} / ${S.fmt(r.maxHp)} de vida · Si no la frenás en <b data-raid-cd>${S.fmtDuration(r.left)}</b> perdés el ${Math.round(Base.raidLossPct(b) * 100)}% de tus recursos.</div>
+      <button class="btn primary" data-defend>🛡️ Defender la base (no gasta energía)</button>
+      <div class="small muted" style="margin-top:6px">Completar la misión de fuerza también le saca un 35% de vida.</div>
+    </div>`;
+  }
+  if (r.state === 'done' && !r.seen) {
+    const list = (o) => Object.entries(o || {}).filter(([, v]) => v > 0).map(([k, v]) => `${Base.RES[k].icon} ${S.fmt(v)}`).join(' · ');
+    return r.result === 'won'
+      ? `<div class="panel raid won"><h3>🏆 Oleada derrotada</h3><div>Frenaste a ${name}. Botín: ${list(r.loot)}</div><button class="btn" data-raid-ok>Genial</button></div>`
+      : `<div class="panel raid active"><h3>💥 Te saquearon</h3><div>${name} se llevaron ${list(r.lost) || 'nada'}. Subí la 🧱 Muralla para perder menos.</div><button class="btn" data-raid-ok>Entendido</button></div>`;
+  }
+  return '';
+}
+
+function bindRaidCard() {
+  document.querySelectorAll('[data-defend]').forEach((b) => b.addEventListener('click', () => { unlock(); openRaidSetup(); }));
+  document.querySelectorAll('[data-raid-ok]').forEach((b) => b.addEventListener('click', () => { Base.markRaidSeen(st.base); S.save(); render(); }));
+}
+
+function raidPortal() {
+  const r = st.base.raid;
+  return {
+    kind: 'raid',
+    boss: { name: r.type.name, hue: r.type.hue, eye: r.type.eye, shape: 'swarm' },
+    tier: { id: 'raid', label: 'Defensa de la base', mult: 1, reward: 1, color: '#ff7a2f' },
+    hp: r.hp,
+  };
+}
+
+function openRaidSetup() {
+  if (st.base.raid?.state !== 'active') return toast('No hay ninguna oleada atacando.');
+  showSetup(raidPortal());
+}
+
 // ---------- Navegación ----------
 document.querySelectorAll('#nav button').forEach((b) => b.addEventListener('click', () => {
   unlock();
@@ -103,6 +156,8 @@ function renderHome() {
       <div class="bar gold" style="margin-top:6px"><i style="width:${next ? ((st.xp - rank.xp) / (next.xp - rank.xp) * 100).toFixed(1) : 100}%"></i></div>
     </div>
 
+    ${raidCard()}
+
     <div class="grid2">
       <div class="panel">
         <h3>Energía</h3>
@@ -155,6 +210,7 @@ function renderHome() {
     </div>
   `;
   document.querySelectorAll('[data-portal]').forEach((b) => b.addEventListener('click', () => { unlock(); openSetup(Number(b.dataset.portal)); }));
+  bindRaidCard();
   document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.go)));
 }
 
@@ -167,10 +223,14 @@ async function getPose() {
 function openSetup(index) {
   if (S.energyLeft() <= 0) return toast('No te queda energía hoy. Volvé mañana.');
   const portals = todaysPortals(st);
-  pendingPortal = { ...portals[index], index };
+  showSetup({ ...portals[index], index });
+}
+
+function showSetup(portal) {
+  pendingPortal = portal;
   $('#setup').classList.remove('hidden');
   $('#setup-title').textContent = pendingPortal.boss.name;
-  $('#setup-boss').textContent = `${pendingPortal.tier.label} · ${S.fmt(pendingPortal.hp)} de vida · ${st.settings.rounds} rondas de ${st.settings.roundSec} s`;
+  $('#setup-boss').textContent = `${pendingPortal.tier.label} · ${S.fmt(pendingPortal.hp)} de vida · ${fightSettings(pendingPortal).rounds} rondas de ${st.settings.roundSec} s`;
   $('#setup-status').textContent = '';
   $('#btn-start').classList.add('hidden');
   $('#btn-cam').classList.toggle('hidden', !!tracker?.running);
@@ -249,7 +309,7 @@ async function keepAwake(on) {
 function startFight(testMode) {
   if (!pendingPortal) return;
   const portal = pendingPortal;
-  st.energy.used += 1;
+  if (portal.kind !== 'raid') st.energy.used += 1;
   S.save();
   $('#setup').classList.add('hidden');
   $('#fight').classList.remove('hidden');
@@ -273,7 +333,7 @@ function startFight(testMode) {
 
   fight = new Fight({
     portal,
-    settings: st.settings,
+    settings: fightSettings(portal),
     mods: { dmgMult: Base.damageBonus(st.base), fuerzaLvl: lv('fuerza'), velocidadLvl: lv('velocidad') },
     canvas: $('#arena'),
     hud: { update: updateHud, onRest: showRest },
@@ -290,6 +350,11 @@ function startFight(testMode) {
     };
   }
   keepAwake(true);
+}
+
+// Las defensas son más cortas: como máximo 2 rondas.
+function fightSettings(portal) {
+  return portal.kind === 'raid' ? { ...st.settings, rounds: Math.min(2, st.settings.rounds) } : st.settings;
 }
 
 function updateHud(f, now) {
@@ -359,8 +424,14 @@ function endFight(sum) {
   const win = sum.result === 'win';
   const prev = { ...st.records };
 
+  const isRaid = sum.portal.kind === 'raid';
+  let raidLoot = null;
+  if (isRaid) {
+    Base.tick(st.base);
+    raidLoot = Base.damageRaid(st.base, sum.damage);
+  }
   const xp = Math.round(sum.damage / 8 + (win ? 150 * tier.reward : 0));
-  const cristales = Math.round((win ? 14 : 4) * tier.reward + sum.punches / 40);
+  const cristales = isRaid ? Math.round(sum.punches / 40) : Math.round((win ? 14 : 4) * tier.reward + sum.punches / 40);
   const chatarra = Math.round(sum.punches * 0.6 + sum.squats * 3);
   const gain = {
     resistencia: Math.round(sum.punches * 0.4 + sum.activeSec * 0.5),
@@ -383,9 +454,9 @@ function endFight(sum) {
   r.totalSquats += sum.squats;
   if (win) r.bossesDefeated += 1;
 
-  if (win) cleared().push(sum.portal.index);
+  if (win && !isRaid) cleared().push(sum.portal.index);
   // Para la dificultad: guardamos el daño de las peleas en las que llegaste al final.
-  if (win || sum.result === 'escape') {
+  if (!isRaid && (win || sum.result === 'escape')) {
     st.recentDamage.push(win ? Math.max(sum.damage, sum.bossMax) : sum.damage);
     st.recentDamage = st.recentDamage.slice(-8);
   }
@@ -406,12 +477,20 @@ function endFight(sum) {
   if (sum.maxCombo > prev.maxCombo && prev.maxCombo > 0) records.push(`Combo: x${sum.maxCombo}`);
   if (sum.punches > prev.maxPunches && prev.maxPunches > 0) records.push(`Golpes en una pelea: ${sum.punches}`);
 
-  const title = { win: '¡VICTORIA!', escape: 'EL JEFE ESCAPÓ', lose: 'CAÍSTE' }[sum.result];
+  if (raidLoot) Base.markRaidSeen(st.base);
+  S.save();
+  const title = isRaid
+    ? ({ win: '¡BASE DEFENDIDA!', escape: 'LA OLEADA SIGUE', lose: 'TE REPLEGASTE' }[sum.result])
+    : ({ win: '¡VICTORIA!', escape: 'EL JEFE ESCAPÓ', lose: 'CAÍSTE' }[sum.result]);
+  const raidLine = !isRaid ? '' : raidLoot
+    ? `<div class="record">🏆 Botín de la oleada: ${Object.entries(raidLoot).map(([k, v]) => `${Base.RES[k].icon} ${S.fmt(v)}`).join(' · ')}</div>`
+    : `<div class="record" style="color:var(--muted)">A la oleada le queda ${S.fmt(st.base.raid?.hp || 0)} de vida. Podés volver a defender cuando quieras.</div>`;
   const color = { win: 'var(--gold)', escape: 'var(--violet)', lose: 'var(--red)' }[sum.result];
   const pct = Math.round((1 - sum.bossLeft / sum.bossMax) * 100);
   $('#results-inner').innerHTML = `
     <div class="result-title" style="color:${color}">${title}</div>
     <div class="result-sub">${esc(sum.portal.boss.name)} · ${pct}% de daño</div>
+    ${raidLine}
     ${records.map((x) => `<div class="record">🏅 ¡Nuevo récord! ${esc(x)}</div>`).join('')}
     <div class="kv">
       <div><small>Golpes</small><b>${sum.punches}</b></div>
@@ -431,7 +510,7 @@ function endFight(sum) {
       <span class="pill green">🛡️ +${gain.resistencia}</span>
       <span class="pill green">⚡ +${gain.velocidad}</span>
     </div>
-    <p class="muted small" style="text-align:center">Tu base produce el doble durante 2 horas.</p>
+    <p class="muted small" style="text-align:center">${isRaid && !raidLoot ? 'La base sigue sin producir hasta que frenes la oleada.' : 'Tu base produce el doble durante 2 horas.'}</p>
     <button class="btn primary" id="btn-results-ok">Continuar</button>
   `;
   $('#results').classList.remove('hidden');
@@ -487,6 +566,11 @@ function renderStrength() {
       st.base.res.chatarra += 40;
       Base.boost(st.base, 1);
       toast('💪 ¡Misión de fuerza completa! +15 💎 +40 🔩', 3000);
+      if (st.base.raid?.state === 'active') {
+        Base.tick(st.base);
+        const loot = Base.damageRaid(st.base, Math.ceil(st.base.raid.maxHp * 0.35));
+        setTimeout(() => toast(loot ? '🛡️ ¡Tus refuerzos terminaron con la oleada!' : '🛡️ Tus refuerzos le sacaron un 35% de vida a la oleada', 3500), 3100);
+      }
     }
     S.save();
     renderStrength();
@@ -527,6 +611,7 @@ function renderBase() {
       ${Object.entries(Base.RES).map(([k, v]) => `<div>${v.icon} ${v.name}<b id="res-${k}">${S.fmt(b.res[k])}</b></div>`).join('')}
     </div>
     <div class="base-scene">${scene}</div>
+    ${raidCard()}
     <div class="panel">
       <div class="row small"><span>🔩 ${(r.chatarra * 60).toFixed(1)}/min · ⚡ ${(r.energia * 60).toFixed(1)}/min${r.piezas ? ` · 🧩 hasta ${(r.piezas * 60).toFixed(1)}/min` : ''}</span></div>
       <div class="small" style="margin-top:6px;color:${boostLeft > 0 ? 'var(--green)' : 'var(--muted)'}">${boostLeft > 0 ? `⚡ Producción x2 por ${S.fmtDuration(boostLeft)} más` : 'Pelear o completar la misión de fuerza activa la producción x2.'}</div>
@@ -545,6 +630,7 @@ function renderBase() {
     }).join('')}
     <p class="small muted">Los 💎 cristales solo se ganan entrenando. Las mejoras grandes los necesitan.</p>
   `;
+  bindRaidCard();
   $('#btn-scavenge').addEventListener('click', () => { unlock(); const n = Base.scavenge(b); sfx.click(); S.save(); toast(`+${n} 🔩`, 700); refreshRes(); });
   document.querySelectorAll('[data-up]').forEach((btn) => btn.addEventListener('click', () => {
     unlock();
@@ -554,10 +640,20 @@ function renderBase() {
   clearInterval(baseTimer);
   baseTimer = setInterval(() => {
     if (currentTab !== 'base') return clearInterval(baseTimer);
+    const before = b.raid?.state;
     Base.tick(b);
+    if (b.raid?.state !== before) return renderBase();
     refreshRes();
+    updateRaidCountdown();
     S.save();
   }, 1000);
+}
+
+function updateRaidCountdown() {
+  const r = Base.raidInfo(st.base);
+  if (!r) return;
+  const ms = r.state === 'incoming' ? r.in : r.left;
+  document.querySelectorAll('[data-raid-cd]').forEach((el) => { el.textContent = S.fmtDuration(ms); });
 }
 
 function refreshRes() {
@@ -660,6 +756,10 @@ checkWeekReward();
 render();
 setInterval(() => {
   if (currentTab === 'inicio' && !fight) {
+    const before = st.base.raid?.state;
+    Base.tick(st.base);
+    if (st.base.raid?.state !== before) { S.save(); return render(); }
+    updateRaidCountdown();
     const cd = $('#cd');
     if (cd) {
       const ms = S.msToMidnight();

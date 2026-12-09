@@ -439,6 +439,31 @@ export class Fight {
     ctx.lineWidth = 3;
     ctx.shadowColor = edge; ctx.shadowBlur = 15;
 
+    if (b.shape === 'swarm') {
+      // Oleada: varios enemigos chicos; van cayendo a medida que les sacás vida.
+      const n = Math.max(1, Math.ceil(9 * (this.bossHp / this.bossMax)));
+      const spots = [[0, 0], [-110, -30], [110, -30], [-60, 70], [60, 70], [-160, 60], [160, 60], [-40, -120], [40, -120]];
+      for (let i = 0; i < n; i++) {
+        const [x, y] = spots[i];
+        const bob = Math.sin(now / 300 + i) * 8;
+        ctx.save();
+        ctx.translate(x, y + bob);
+        ctx.fillStyle = body; ctx.strokeStyle = edge; ctx.lineWidth = 3;
+        ctx.shadowColor = edge; ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.moveTo(-34, -10); ctx.lineTo(0, -38); ctx.lineTo(34, -10); ctx.lineTo(26, 30); ctx.lineTo(-26, 30); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-30, 0); ctx.lineTo(-52, -18 + Math.sin(now / 120 + i) * 6); ctx.moveTo(30, 0); ctx.lineTo(52, -18 + Math.cos(now / 120 + i) * 6); ctx.stroke();
+        ctx.shadowColor = b.eye; ctx.shadowBlur = 16;
+        ctx.fillStyle = charging ? '#ffffff' : b.eye;
+        ctx.beginPath(); ctx.ellipse(-10, -8, 6, 3, 0.3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(10, -8, 6, 3, -0.3, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+      return;
+    }
+
     const poly = (pts) => { ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.fill(); ctx.stroke(); };
 
     if (b.shape === 'knight') {
