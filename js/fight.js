@@ -1,6 +1,7 @@
 // Motor de la pelea contra el jefe. Recibe golpes, esquivas y guardia, y dibuja todo en un canvas.
 import { PunchDetector, DuckDetector, isGuard } from './detectors.js';
 import { sfx, say, vibrate } from './audio.js';
+import { artImage, preload } from './art.js';
 
 const ATTACKS = {
   duck: { label: '¡AGACHATE!', voice: 'Agachate', hint: 'Bajá con una sentadilla' },
@@ -62,6 +63,7 @@ export class Fight {
     this.punchR = new PunchDetector('right', { sensitivity: this.settings.sensitivity });
     this.duck = new DuckDetector();
     this.lastFrameT = performance.now();
+    preload([['jefes', this.portal.boss.name], ['fondos', this.portal.tier?.id || 'normal']]);
     this.bgSeed = Array.from({ length: 40 }, () => ({ x: Math.random(), y: Math.random(), s: Math.random() * 2 + 0.5, v: Math.random() * 0.02 + 0.005 }));
     this.startPhase('countdown', 4000);
     this.raf = requestAnimationFrame((t) => this.frame(t));
@@ -400,35 +402,7 @@ export class Fight {
     this.shake *= 0.85;
     ctx.translate(sx, sy);
 
-    // Fondo: mazmorra
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, `hsl(${hue}, 45%, 8%)`);
-    g.addColorStop(0.6, `hsl(${hue}, 50%, 14%)`);
-    g.addColorStop(1, `hsl(${hue}, 40%, 5%)`);
-    ctx.fillStyle = g;
-    ctx.fillRect(-20, -20, W + 40, H + 40);
-    // Arcos de piedra
-    ctx.strokeStyle = `hsla(${hue}, 30%, 30%, 0.35)`;
-    ctx.lineWidth = W * 0.02;
-    for (let i = 0; i < 3; i++) {
-      const ax = W * (0.15 + i * 0.35);
-      ctx.beginPath();
-      ctx.arc(ax, H * 0.45, W * 0.16, Math.PI, 0);
-      ctx.lineTo(ax + W * 0.16, H * 0.75);
-      ctx.moveTo(ax - W * 0.16, H * 0.45);
-      ctx.lineTo(ax - W * 0.16, H * 0.75);
-      ctx.stroke();
-    }
-    // Piso
-    ctx.fillStyle = `hsla(${hue}, 40%, 4%, 0.8)`;
-    ctx.fillRect(-20, H * 0.78, W + 40, H * 0.3);
-    // Partículas flotando
-    for (const p of this.bgSeed) {
-      p.y -= p.v * 0.05;
-      if (p.y < 0) p.y = 1;
-      ctx.fillStyle = `hsla(${hue + 20}, 90%, 70%, ${0.25 + 0.3 * Math.sin(now / 600 + p.x * 10) ** 2})`;
-      ctx.beginPath(); ctx.arc(p.x * W, p.y * H, p.s * (W / 400), 0, Math.PI * 2); ctx.fill();
-    }
+    this.drawBackground(now, W, H);
 
     this.drawBoss(now, W, H);
 
@@ -440,13 +414,25 @@ export class Fight {
       const fromY = H * 1.02;
       const x = fromX + (f.x - fromX) * Math.min(1, k * 2.2);
       const y = fromY + (f.y - fromY) * Math.min(1, k * 2.2);
-      ctx.strokeStyle = `rgba(110, 200, 255, ${0.6 * (1 - k)})`;
-      ctx.lineWidth = W * 0.06 * (1 - k * 0.5);
+      const trail = ctx.createLinearGradient(fromX, fromY, x, y);
+      trail.addColorStop(0, 'rgba(80, 160, 255, 0)');
+      trail.addColorStop(1, `rgba(150, 225, 255, ${0.75 * (1 - k)})`);
+      ctx.strokeStyle = trail;
+      ctx.lineWidth = W * 0.07 * (1 - k * 0.5);
       ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(fromX, fromY); ctx.lineTo(x, y); ctx.stroke();
-      ctx.fillStyle = `rgba(230, 248, 255, ${1 - k})`;
       ctx.shadowColor = '#4fc3ff'; ctx.shadowBlur = 30;
-      ctx.beginPath(); ctx.arc(x, y, W * 0.05, 0, Math.PI * 2); ctx.fill();
+      const fist = ctx.createRadialGradient(x, y, 0, x, y, W * 0.06);
+      fist.addColorStop(0, `rgba(255, 255, 255, ${1 - k})`);
+      fist.addColorStop(0.45, `rgba(140, 215, 255, ${0.9 * (1 - k)})`);
+      fist.addColorStop(1, 'rgba(80, 120, 255, 0)');
+      ctx.fillStyle = fist;
+      ctx.beginPath(); ctx.arc(x, y, W * 0.06, 0, Math.PI * 2); ctx.fill();
+      if (k < 0.5) { // onda de impacto
+        ctx.strokeStyle = `rgba(200, 240, 255, ${0.8 * (1 - k * 2)})`;
+        ctx.lineWidth = W * 0.006;
+        ctx.beginPath(); ctx.arc(f.x, f.y, W * (0.03 + k * 0.18), 0, Math.PI * 2); ctx.stroke();
+      }
       ctx.shadowBlur = 0;
     }
 
@@ -473,6 +459,8 @@ export class Fight {
       ctx.fillText(f.text, f.x, f.y - k * H * 0.08);
     }
     ctx.globalAlpha = 1;
+
+    this.drawVignette(W, H);
 
     // Ataque en preparación
     this.drawAttack(now, W, H);
@@ -512,6 +500,114 @@ export class Fight {
     ctx.restore();
   }
 
+  // Fondo del portal: cielo, remolino detrás del jefe, piso con grilla y partículas.
+  drawBackground(now, W, H) {
+    const { ctx } = this;
+    const hue = this.portal.boss.hue;
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, `hsl(${hue}, 50%, 5%)`);
+    g.addColorStop(0.55, `hsl(${hue}, 55%, 13%)`);
+    g.addColorStop(1, `hsl(${hue}, 45%, 3%)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(-20, -20, W + 40, H + 40);
+
+    const bg = artImage('fondos', this.portal.tier?.id || 'normal');
+    if (bg) {
+      const sc = Math.max(W / bg.width, H / bg.height);
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(bg, (W - bg.width * sc) / 2, (H - bg.height * sc) / 2, bg.width * sc, bg.height * sc);
+      ctx.globalAlpha = 1;
+    } else {
+      this.drawVortex(now, W, H, hue);
+    }
+
+    // Piso con grilla en perspectiva
+    const hz = H * 0.72;
+    const floor = ctx.createLinearGradient(0, hz, 0, H);
+    floor.addColorStop(0, `hsla(${hue}, 60%, 8%, 0.6)`);
+    floor.addColorStop(1, `hsla(${hue}, 50%, 2%, 0.95)`);
+    ctx.fillStyle = floor;
+    ctx.fillRect(-20, hz, W + 40, H - hz + 20);
+    ctx.strokeStyle = `hsla(${hue + 10}, 90%, 60%, 0.18)`;
+    ctx.lineWidth = Math.max(1, W * 0.002);
+    ctx.beginPath();
+    for (let i = -8; i <= 8; i++) { ctx.moveTo(W / 2 + i * W * 0.04, hz); ctx.lineTo(W / 2 + i * W * 0.3, H); }
+    const off = (now / 1400) % 1;
+    for (let i = 0; i < 7; i++) { const t = ((i + off) / 7) ** 2; const y = hz + t * (H - hz); ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    ctx.stroke();
+    const line = ctx.createLinearGradient(0, 0, W, 0);
+    line.addColorStop(0, 'transparent'); line.addColorStop(0.5, `hsla(${hue + 10}, 100%, 70%, 0.7)`); line.addColorStop(1, 'transparent');
+    ctx.fillStyle = line;
+    ctx.fillRect(0, hz - 1, W, Math.max(2, W * 0.004));
+
+    // Partículas flotando
+    for (const p of this.bgSeed) {
+      p.y -= p.v * 0.05;
+      if (p.y < 0) p.y = 1;
+      ctx.fillStyle = `hsla(${hue + 20}, 90%, 70%, ${0.25 + 0.3 * Math.sin(now / 600 + p.x * 10) ** 2})`;
+      ctx.beginPath(); ctx.arc(p.x * W, p.y * H, p.s * (W / 400), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // Remolino del portal que gira detrás del jefe.
+  drawVortex(now, W, H, hue) {
+    const { ctx } = this;
+    const cx = W / 2, cy = H * 0.42, R = Math.min(W, H) * 0.62;
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+    glow.addColorStop(0, `hsla(${hue + 20}, 100%, 70%, 0.35)`);
+    glow.addColorStop(0.35, `hsla(${hue}, 90%, 45%, 0.18)`);
+    glow.addColorStop(1, `hsla(${hue}, 80%, 30%, 0)`);
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, 0.92);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 9; i++) {
+      const r = R * (0.25 + i * 0.085);
+      const rot = (now / (2200 + i * 500)) * (i % 2 ? -1 : 1) + i;
+      ctx.strokeStyle = `hsla(${hue + i * 6}, 95%, ${60 + i * 2}%, ${0.32 - i * 0.025})`;
+      ctx.lineWidth = Math.max(1, W * (0.012 - i * 0.0009));
+      for (let j = 0; j < 3; j++) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r, rot + (j * Math.PI * 2) / 3, rot + (j * Math.PI * 2) / 3 + 1.1);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  drawVignette(W, H) {
+    const { ctx } = this;
+    const v = ctx.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.35, W / 2, H * 0.45, Math.max(W, H) * 0.75);
+    v.addColorStop(0, 'rgba(0,0,0,0)');
+    v.addColorStop(1, 'rgba(0,0,0,0.7)');
+    ctx.fillStyle = v;
+    ctx.fillRect(-20, -20, W + 40, H + 40);
+  }
+
+  // Dibuja una imagen de ChatGPT como jefe/rival, con respiración, brillo al recibir golpes y aura.
+  drawArt(img, now, W, H, { hue, dead, charging, cyK = 0.44, hK = 0.62 }) {
+    const { ctx } = this;
+    const h = H * hK * (1 + Math.sin(now / 700) * 0.012);
+    const w = h * (img.width / img.height);
+    const x = W / 2 - w / 2 + (this.bossFlash > 0.1 ? (Math.random() - 0.5) * W * 0.02 : 0);
+    const y = H * cyK - h / 2 - (charging ? H * 0.02 : 0);
+    ctx.save();
+    if (dead) ctx.globalAlpha = Math.max(0, 1 - (now - (this._deadT ||= now)) / 2000);
+    ctx.shadowColor = charging ? '#ff2d55' : `hsl(${hue}, 100%, 60%)`;
+    ctx.shadowBlur = W * 0.06;
+    ctx.drawImage(img, x, y, w, h);
+    ctx.shadowBlur = 0;
+    if (this.bossFlash > 0.05) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha *= Math.min(1, this.bossFlash);
+      ctx.drawImage(img, x, y, w, h);
+    }
+    ctx.restore();
+    this.bossFlash *= 0.8;
+  }
+
   drawAttack(now, W, H) {
     if (!this.attack) return;
     const { ctx } = this;
@@ -534,6 +630,8 @@ export class Fight {
     const s = Math.min(W, H * 0.75) * 0.0028 * (b.scale || 1); // escala
     const cy = H * 0.42 + breathe - (charging ? H * 0.02 : 0);
     const dead = this.bossHp <= 0;
+    const img = b.shape !== 'swarm' && artImage('jefes', b.name);
+    if (img) return this.drawArt(img, now, W, H, { hue, dead, charging });
     ctx.save();
     ctx.translate(cx, cy);
     if (dead) { ctx.globalAlpha = Math.max(0, 1 - (now - (this._deadT ||= now)) / 2000); }

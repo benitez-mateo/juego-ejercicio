@@ -314,3 +314,188 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .rep-counter b { display: block; font-size: 72px; font-weight: 900; line-height: 1; text-shadow: 0 0 20px rgba(79,195,255,.8); }
 .rep-counter small { color: #bfe9ff; font-weight: 700; }
 .sets .btn + .btn { margin-left: 6px; }
+
+/* ============ Mejoras visuales (estilo "ventana del sistema") ============ */
+@font-face { font-family: "Chakra"; src: url(../assets/fonts/chakra-600.woff2) format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Chakra"; src: url(../assets/fonts/chakra-700.woff2) format("woff2"); font-weight: 700 900; font-display: swap; }
+@font-face { font-family: "Chakra"; src: url(../assets/fonts/chakra-700i.woff2) format("woff2"); font-weight: 700 900; font-style: italic; font-display: swap; }
+:root { --display: "Chakra", system-ui, sans-serif; }
+
+/* Fondo vivo: niebla violeta que respira y polvo de luz */
+body::before, body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+body::before {
+  background:
+    radial-gradient(40% 30% at 15% 20%, rgba(130, 80, 255, .22), transparent 70%),
+    radial-gradient(45% 35% at 90% 65%, rgba(40, 150, 255, .16), transparent 70%),
+    radial-gradient(60% 40% at 50% 110%, rgba(110, 60, 220, .25), transparent 70%);
+  animation: niebla 14s ease-in-out infinite alternate;
+}
+body::after {
+  background-image:
+    radial-gradient(1.5px 1.5px at 12% 18%, rgba(170, 220, 255, .8), transparent),
+    radial-gradient(1px 1px at 72% 8%, rgba(200, 170, 255, .7), transparent),
+    radial-gradient(1.5px 1.5px at 40% 55%, rgba(170, 220, 255, .5), transparent),
+    radial-gradient(1px 1px at 85% 40%, rgba(170, 220, 255, .7), transparent),
+    radial-gradient(1px 1px at 25% 80%, rgba(200, 170, 255, .6), transparent),
+    radial-gradient(1.5px 1.5px at 60% 92%, rgba(170, 220, 255, .5), transparent);
+  background-size: 300px 400px;
+  animation: polvo 40s linear infinite;
+  opacity: .8;
+}
+@keyframes niebla { from { transform: scale(1) translateY(0); opacity: .8; } to { transform: scale(1.15) translateY(-3%); opacity: 1; } }
+@keyframes polvo { from { background-position: 0 0; } to { background-position: 0 -400px; } }
+#app { z-index: 1; }
+
+/* Títulos con tipografía de juego */
+.logo, .panel h3, .result-title, .setup-inner h2, .rest h2, .boss-name, .combo, .time, .big-num, .rank-badge,
+.portal b, .portal .go, .btn, #nav button, .pill, .kv b, .league-row .sc, .league-row .pos, .tab > h3, .res-bar b, .hud-top, #hud-round {
+  font-family: var(--display);
+}
+.logo { font-size: 28px; letter-spacing: .14em; filter: drop-shadow(0 0 10px rgba(130, 160, 255, .55)); }
+.panel h3 { font-size: 14px; letter-spacing: .18em; display: flex; align-items: center; gap: 8px; }
+.panel h3::before { content: ""; width: 6px; height: 6px; background: var(--glow); transform: rotate(45deg); box-shadow: 0 0 8px var(--glow); flex: none; }
+
+/* Paneles como ventanas del sistema: esquinas marcadas y brillo en el borde superior */
+.panel {
+  background: linear-gradient(180deg, rgba(30, 40, 90, .55), rgba(14, 14, 36, .82));
+  border-color: rgba(95, 190, 255, .35);
+  border-radius: 6px;
+  backdrop-filter: blur(6px);
+  overflow: hidden;
+}
+.panel::before {
+  content: ""; position: absolute; inset: -1px; pointer-events: none; border-radius: 6px;
+  background:
+    linear-gradient(var(--glow), var(--glow)) left top / 14px 2px,
+    linear-gradient(var(--glow), var(--glow)) left top / 2px 14px,
+    linear-gradient(var(--glow), var(--glow)) right top / 14px 2px,
+    linear-gradient(var(--glow), var(--glow)) right top / 2px 14px,
+    linear-gradient(var(--glow), var(--glow)) left bottom / 14px 2px,
+    linear-gradient(var(--glow), var(--glow)) left bottom / 2px 14px,
+    linear-gradient(var(--glow), var(--glow)) right bottom / 14px 2px,
+    linear-gradient(var(--glow), var(--glow)) right bottom / 2px 14px;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 0 4px var(--glow));
+}
+.panel::after {
+  content: ""; position: absolute; left: 10%; right: 10%; top: 0; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(160, 225, 255, .9), transparent);
+}
+.panel.ring::before { --glow: #ffd23f; }
+.panel.raid.active::before { --glow: #ff4d6d; }
+
+/* Entrada en cascada de los paneles */
+.tab.active > * { animation: aparecer .45s cubic-bezier(.2, .8, .2, 1) both; }
+.tab.active > *:nth-child(2) { animation-delay: .04s; }
+.tab.active > *:nth-child(3) { animation-delay: .08s; }
+.tab.active > *:nth-child(4) { animation-delay: .12s; }
+.tab.active > *:nth-child(5) { animation-delay: .16s; }
+.tab.active > *:nth-child(n+6) { animation-delay: .2s; }
+@keyframes aparecer { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* Insignia de rango que late */
+.rank-badge { position: relative; animation: latido 2.6s ease-in-out infinite; filter: drop-shadow(0 0 10px var(--rc, #9aa3b5)); }
+@keyframes latido { 50% { filter: drop-shadow(0 0 20px var(--rc, #9aa3b5)); } }
+
+/* Barras con brillo que recorre */
+.bar > i { position: relative; box-shadow: 0 0 10px rgba(110, 150, 255, .6); }
+.bar > i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .45), transparent); background-size: 60px 100%; background-repeat: no-repeat; animation: brillo 2.4s linear infinite; }
+@keyframes brillo { from { background-position: -60px 0; } to { background-position: calc(100% + 60px) 0; } }
+
+/* Portales: remolino que gira de verdad */
+.portal { border-radius: 8px; position: relative; overflow: hidden; transition: transform .15s ease; }
+.portal:not(:disabled):active { transform: scale(.98); }
+.portal::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 40%, color-mix(in srgb, var(--pc) 25%, transparent) 50%, transparent 60%); background-size: 250% 100%; animation: barrido 4s ease-in-out infinite; }
+@keyframes barrido { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+.portal .orb {
+  position: relative; width: 56px; height: 56px;
+  background: radial-gradient(circle, #fff 0 8%, color-mix(in srgb, var(--pc) 80%, #fff) 14%, #05030c 46%, transparent 70%);
+  box-shadow: 0 0 22px var(--pc), inset 0 0 12px var(--pc);
+  animation: none;
+}
+.portal .orb::before {
+  content: ""; position: absolute; inset: 2px; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent, var(--pc), transparent 30%, color-mix(in srgb, var(--pc) 60%, #fff), transparent 60%, var(--pc), transparent 90%);
+  -webkit-mask: radial-gradient(circle, transparent 30%, #000 32%, #000 66%, transparent 70%);
+  mask: radial-gradient(circle, transparent 30%, #000 32%, #000 66%, transparent 70%);
+  animation: girar 3s linear infinite;
+}
+.portal .orb.art { background-size: cover; background-position: center top; border: 2px solid var(--pc); }
+.portal .orb.art::before { inset: -4px; -webkit-mask: radial-gradient(circle, transparent 62%, #000 66%); mask: radial-gradient(circle, transparent 62%, #000 66%); }
+@keyframes girar { to { transform: rotate(360deg); } }
+.portal .go { letter-spacing: .1em; text-shadow: 0 0 10px var(--pc); }
+
+/* Botones */
+.btn { border-radius: 6px; position: relative; overflow: hidden; text-transform: uppercase; letter-spacing: .1em; }
+.btn.primary::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, .35) 50%, transparent 60%); background-size: 250% 100%; animation: barrido 3s ease-in-out infinite; }
+.btn:active { transform: scale(.98); }
+
+/* Barra inferior */
+#nav { z-index: 20; border-top: 1px solid rgba(95, 190, 255, .25); }
+#nav button { border-radius: 8px; letter-spacing: .06em; transition: all .2s ease; }
+#nav button.active span { filter: drop-shadow(0 0 6px var(--glow)); transform: translateY(-2px); }
+#nav button span { transition: transform .2s ease; }
+
+/* Energía: núcleos que laten */
+.energy-dots i.on { animation: nucleo 2s ease-in-out infinite; }
+.energy-dots i.on:nth-child(2) { animation-delay: .3s; }
+.energy-dots i.on:nth-child(3) { animation-delay: .6s; }
+@keyframes nucleo { 50% { box-shadow: 0 0 18px rgba(79, 195, 255, .95); } }
+
+/* Base: ciudad en ruinas al atardecer violeta */
+.base-scene {
+  height: 150px; border-radius: 6px;
+  background:
+    radial-gradient(circle at 78% 28%, #ffe3f2 0 9px, rgba(255, 180, 220, .35) 11px, transparent 30px),
+    linear-gradient(180deg, #120a2a 0%, #3a1650 45%, #8a2f5a 70%, #2a1328 71%, #0d0814 100%);
+}
+.base-scene::before {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 29%; height: 46%;
+  background: linear-gradient(transparent, rgba(255, 120, 170, .12));
+  clip-path: polygon(0 100%, 0 55%, 6% 55%, 6% 30%, 11% 30%, 11% 60%, 17% 60%, 17% 15%, 20% 10%, 23% 15%, 23% 70%, 30% 70%, 30% 40%, 36% 40%, 38% 25%, 40% 40%, 44% 40%, 44% 75%, 52% 75%, 52% 20%, 58% 20%, 58% 50%, 63% 50%, 63% 5%, 66% 0, 69% 5%, 69% 65%, 76% 65%, 76% 35%, 82% 35%, 82% 55%, 88% 55%, 88% 25%, 93% 25%, 93% 60%, 100% 60%, 100% 100%);
+  background-color: #1a0d26;
+}
+.base-scene::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 29%;
+  background: repeating-linear-gradient(90deg, rgba(255, 150, 90, .12) 0 1px, transparent 1px 28px), linear-gradient(180deg, rgba(255, 150, 90, .25), transparent 40%);
+}
+.base-scene .bld { z-index: 1; bottom: 18px; }
+.base-scene .drone { z-index: 1; }
+
+/* Pelea */
+.boss-box, .me-box, .timer-box { border-radius: 6px; backdrop-filter: blur(4px); }
+.combo { font-size: 46px; letter-spacing: .02em; animation: combo .18s ease-out; }
+@keyframes combo { from { transform: scale(1.25); } }
+.cam-wrap { border-radius: 6px; }
+.result-title { font-size: 40px; letter-spacing: .06em; text-shadow: 0 0 24px currentColor; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* Estilo nuevo en Cazador, Torre, botín, habilidades y mapa de la base */
+.seg button, .slot b, .item .tx b, .combat-grid b, .skill .tx b, .chart .ttl, .drops h3, .rep-counter b, .skills-hud button small, .base-map .tile i { font-family: var(--display); }
+.seg button { border-radius: 6px; letter-spacing: .06em; }
+.seg button.active { box-shadow: 0 0 14px rgba(79, 195, 255, .45), inset 0 0 10px rgba(79, 195, 255, .15); }
+.combat-grid div, .slot, .item, .drops, .drop { border-radius: 6px; }
+.combat-grid b { font-size: 20px; color: #bfe9ff; text-shadow: 0 0 10px rgba(79, 195, 255, .5); }
+.slot, .item { background: linear-gradient(135deg, color-mix(in srgb, var(--rc, #4fc3ff) 12%, transparent), rgba(255, 255, 255, .02)); }
+.slot b, .item .tx b, .drop b { text-shadow: 0 0 8px color-mix(in srgb, var(--rc, #4fc3ff) 60%, transparent); }
+.drops { background: linear-gradient(180deg, rgba(30, 40, 90, .55), rgba(14, 14, 36, .82)); box-shadow: 0 0 18px rgba(79, 195, 255, .15); }
+.drop { animation: aparecer .4s ease both; }
+.drop:nth-child(3) { animation-delay: .1s; } .drop:nth-child(4) { animation-delay: .2s; } .drop:nth-child(n+5) { animation-delay: .3s; }
+.panel.tower::before { --glow: #7df9ff; }
+.panel.tower { background: linear-gradient(180deg, rgba(20, 70, 90, .45), rgba(12, 14, 34, .85)); }
+.story { font-family: var(--display); font-weight: 600; }
+.skills-hud button { backdrop-filter: blur(4px); }
+.skills-hud button.ready { animation: nucleo 2s ease-in-out infinite; }
+.base-map {
+  border-radius: 6px;
+  background:
+    radial-gradient(circle at 82% 14%, #ffe3f2 0 8px, rgba(255, 180, 220, .3) 10px, transparent 26px),
+    radial-gradient(ellipse at 50% 120%, rgba(255, 120, 60, .3), transparent 60%),
+    linear-gradient(180deg, #120a2a 0%, #3a1650 40%, #5a2348 70%, #1a1024 100%);
+}
+.base-map .tile { border-radius: 6px; background: rgba(15, 8, 30, .55); backdrop-filter: blur(2px); }
+.base-map .tile:not(.empty) { box-shadow: inset 0 0 12px rgba(255, 170, 90, .25); }
+.chart svg { filter: drop-shadow(0 0 4px rgba(79, 195, 255, .5)); }

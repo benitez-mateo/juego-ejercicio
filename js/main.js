@@ -11,6 +11,7 @@ import * as music from './music.js';
 import { framingHint, isGuard, RepCounter, CAMERA_EXERCISES } from './detectors.js';
 import * as P from './progression.js';
 import { renderHunter } from './hunter.js';
+import { artUrl } from './art.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -333,8 +334,9 @@ function renderHome() {
     <h3 style="margin:16px 4px 8px;font-size:13px;letter-spacing:.12em;color:#9fd8ff">PORTALES DE HOY</h3>
     ${portals.map((p, i) => {
       const done = cleared().includes(i);
+      const art = artUrl('jefes', p.boss.name);
       return `<button class="portal" data-portal="${i}" style="--pc:${p.tier.color}" ${done || left <= 0 ? 'disabled' : ''}>
-        <div class="orb"></div>
+        <div class="orb${art ? ' art' : ''}"${art ? ` style="background-image:url(${art})"` : ''}></div>
         <div><b>${esc(p.boss.name)}</b><small>${p.tier.label} · Nivel ${p.level} (${p.rank.label}) · 10 monstruos y el jefe</small></div>
         <span class="go">${done ? '✔' : left <= 0 ? '🔒' : 'ENTRAR'}</span>
       </button>`;
