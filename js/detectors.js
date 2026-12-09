@@ -273,3 +273,29 @@ export class RepCounter {
     return null;
   }
 }
+
+// Rodillas al pecho (de pie, sin saltar): la rodilla sube cerca de la altura de la cadera.
+export class KneeDetector {
+  constructor() { this.up = { left: false, right: false }; this.last = 0; this.lastSide = null; }
+  update(img, t) {
+    if (!img) return null;
+    const torso = (side) => {
+      const sh = img[side === 'left' ? 11 : 12], hip = img[side === 'left' ? 23 : 24], knee = img[side === 'left' ? 25 : 26];
+      if (!visible(sh, 0.4) || !visible(hip, 0.4) || !visible(knee, 0.3)) return null;
+      const len = Math.max(0.05, Math.abs(hip.y - sh.y));
+      return (knee.y - hip.y) / len; // parado ~0,9-1,1; rodilla arriba < 0,45
+    };
+    for (const side of ['left', 'right']) {
+      const r = torso(side);
+      if (r === null) continue;
+      if (!this.up[side] && r < 0.45 && t - this.last > 200) {
+        this.up[side] = true;
+        this.last = t;
+        // Cuenta si alterna de pierna (o si pasó un rato desde la anterior).
+        if (this.lastSide !== side || t - this.last > 1500) { this.lastSide = side; return { type: 'knee', side, t }; }
+      }
+      if (this.up[side] && r > 0.65) this.up[side] = false;
+    }
+    return null;
+  }
+}

@@ -588,3 +588,4 @@ body::after {
 @keyframes sessionGlow { 50% { box-shadow: 0 0 40px rgba(160, 120, 255, .85); } }
 .panel.session { border-color: var(--gold); }
 .panel.session.done { border-color: rgba(95,255,176,.5); }
+.test-pad.ring .no-ring { display: none; }

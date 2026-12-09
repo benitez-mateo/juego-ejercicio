@@ -688,7 +688,7 @@ function beginFight(testMode) {
   const FightClass = portal.kind === 'ring' ? BoxingFight : Fight;
   const combat = combatFor();
   if (portal.kind === 'ring') combat.weapon = null; // en el ring se pelea a puño limpio
-  fight = new FightClass({
+  fight = window.__fight = new FightClass({
     portal,
     settings: fightSettings(portal),
     combat,
@@ -790,6 +790,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'g' || k === 'arrowup') fight.input('guard');
   if (k === 'c') fight.input('charge');
   if (k === 'f') fight.input('fury');
+  if (k === 'r') fight.input('knee');
   if (k === 'a') fight.input('lean', 'left');
   if (k === 'd') fight.input('lean', 'right');
 });
@@ -844,8 +845,9 @@ function endFight(sum) {
   const gain = {
     resistencia: Math.round(sum.punches * 0.4 + sum.activeSec * 0.5),
     velocidad: Math.round(sum.burstPps * 25 + sum.bestPps * 10 + sum.maxCombo * 0.6),
-    fuerza: Math.round(sum.squats * 3 + sum.dodges * 2 + sum.blocks),
+    fuerza: Math.round(sum.squats * 3 + sum.dodges * 2 + sum.blocks + (sum.holdSec || 0) * 2 + (sum.exercisesOk || 0) * 10),
   };
+  gain.resistencia += Math.round((sum.knees || 0) * 1.5 + (sum.quakeSquats || 0));
 
   const up = addStats(gain);
   Object.assign(gain, up.real);

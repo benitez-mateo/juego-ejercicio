@@ -1,5 +1,5 @@
 // Motor de la pelea contra el jefe. Recibe golpes, esquivas y guardia, y dibuja todo en un canvas.
-import { PunchDetector, DuckDetector, isGuard } from './detectors.js';
+import { PunchDetector, DuckDetector, KneeDetector, isGuard } from './detectors.js';
 import { sfx, say, vibrate } from './audio.js';
 import { artImage, preload, preloadFolder } from './art.js';
 
@@ -31,6 +31,9 @@ export class Fight {
     this.furyReadyAt = 0;
     this.furyUntil = 0;
     this.duckTimes = [];
+    this.knee = new KneeDetector();
+    this.exercise = null;
+
     if (this.portal.horde) this.spawnEnemy();
     else { this.bossMax = this.portal.hp; this.bossHp = this.bossMax; }
     this.hp = 100;
@@ -40,7 +43,7 @@ export class Fight {
     this.combo = 0;
     this.lastPunchT = 0;
     this.punchTimes = [];
-    this.stats = { punches: 0, left: 0, right: 0, squats: 0, dodges: 0, blocks: 0, hitsTaken: 0, damage: 0, maxCombo: 0, bestPps: 0, burstPps: 0, activeSec: 0 };
+    this.stats = { punches: 0, left: 0, right: 0, squats: 0, dodges: 0, blocks: 0, hitsTaken: 0, damage: 0, maxCombo: 0, bestPps: 0, burstPps: 0, activeSec: 0, holdSec: 0, quakeSquats: 0, knees: 0, exercisesOk: 0 };
     this.attack = null;
     this.nextAttackAt = 0;
     this.burst = null;
@@ -84,6 +87,8 @@ export class Fight {
     this.setGuard(isGuard(img));
     const now = performance.now();
     this.tryCharge(now);
+    const kn = this.knee.update(img, t);
+    if (kn) this.onKnee(now);
   }
 
   calibrate(img) { this.duck.calibrate(img); }
@@ -95,6 +100,7 @@ export class Fight {
     if (kind === 'duck') { this.onDuck(); setTimeout(() => { this.ducking = false; }, 500); }
     if (kind === 'guard') { this.setGuard(true); clearTimeout(this._g); this._g = setTimeout(() => this.setGuard(false), 900); }
     if (kind === 'charge') this.tryCharge(performance.now(), true);
+    if (kind === 'knee') this.onKnee(performance.now());
     if (kind === 'fury') this.tryFury(performance.now(), true);
   }
 
@@ -185,6 +191,7 @@ export class Fight {
     const now = performance.now();
     this.ducking = true;
     this.lastDuckT = now;
+    if (this.exercise?.type === 'quake' && this.exercise.phase === 'go') { this.exercise.count += 1; this.stats.quakeSquats += 1; sfx.block(); this.checkExercise(now); }
     if (!this.attack) { this.duckTimes.push(now); this.tryFury(now); }
     if (this.phase === 'round' || this.phase === 'rest') this.stats.squats += 1;
   }
@@ -244,10 +251,14 @@ export class Fight {
       this.nextAttackAt = performance.now() + 5000 + Math.random() * 3000;
       this.burstDone = false;
       this.burstAt = performance.now() + (0.3 + Math.random() * 0.35) * dur;
+      // Un ataque de ejercicio por ronda (no en el ring), lejos de la ráfaga.
+      this.exerciseAt = this.portal.kind === 'ring' ? Infinity : performance.now() + (this.burstAt - performance.now() > dur * 0.45 ? 0.15 + Math.random() * 0.1 : 0.7 + Math.random() * 0.1) * dur;
+      this.exercise = null;
       this.showBanner(`RONDA ${this.round}`, '¡A pelear!');
     }
     if (p === 'rest') {
       this.attack = null;
+      this.exercise = null;
       this.burst = null;
       this.hp = Math.min(100, this.hp + 25);
       sfx.bell();
@@ -286,8 +297,11 @@ export class Fight {
         this.showBanner(`${pps.toFixed(1)} golpes/seg`, 'Ráfaga terminada', '#ffe066');
       }
       const inBurst = this.burst && now < this.burst.end;
+      // Ataques de ejercicio (agarre, terremoto, rodillazos)
+      if (!this.exercise && !this.attack && !inBurst && now >= this.exerciseAt && left > 18000) this.spawnExercise(now);
+      if (this.exercise) this.updateExercise(now);
       // Ataques del jefe
-      if (!this.attack && !inBurst && now >= this.nextAttackAt && left > 3000) this.spawnAttack(now);
+      if (!this.attack && !this.exercise && !inBurst && now >= this.nextAttackAt && left > 3000) this.spawnAttack(now);
       if (this.attack && now >= this.attack.impact) this.resolveAttack(now);
       if (left <= 0) {
         if (this.round >= this.settings.rounds) this.finish(this.portal.horde ? (this.bossDefeated ? 'win' : 'escape') : this.bossHp <= 0 ? 'win' : 'escape');
@@ -301,6 +315,107 @@ export class Fight {
       }
     }
     if (this.combo && now - this.lastPunchT > 1600) this.combo = 0;
+  }
+
+  // ---------- Ataques de ejercicio ----------
+  // Agarre: aguantá agachado. Terremoto: 5 sentadillas lentas. Rodillazos: rodillas al pecho alternadas.
+  spawnExercise(now) {
+    this.exerciseAt = Infinity;
+    const r = Math.random();
+    const type = r < 0.34 ? 'grab' : r < 0.67 ? 'quake' : 'knees';
+    const lvl = this.round - 1;
+    const cfg = {
+      grab: { label: '¡AGARRE!', voice: 'Te agarró. Bajá y aguantá', hint: 'Sentadilla isométrica: quedate abajo', need: 8 + lvl * 2, time: 3000 },
+      quake: { label: '¡TERREMOTO!', voice: 'Terremoto. Cinco sentadillas', hint: 'Sentadillas lentas, sin saltar', need: 5, time: 16000 },
+      knees: { label: '¡RODILLAZOS!', voice: 'Rodillas al pecho', hint: 'De pie, rodillas al pecho alternadas', need: 10 + lvl * 2, time: 14000 },
+    }[type];
+    this.exercise = { type, ...cfg, start: now, phase: 'warn', goAt: now + 1600, count: 0, holdMs: 0, lastDown: now };
+    this.showBanner(cfg.label, cfg.hint, '#ff9a3c', 1600);
+    say(cfg.voice);
+    sfx.warn();
+    vibrate([80, 60, 80]);
+  }
+
+  onKnee(now) {
+    const e = this.exercise;
+    if (e?.type === 'knees' && e.phase === 'go') { e.count += 1; this.stats.knees += 1; sfx.click(); this.checkExercise(now); }
+  }
+
+  isDown(now) { return this.ducking || now - this.lastDuckT < 600; }
+
+  updateExercise(now) {
+    const e = this.exercise;
+    if (e.phase === 'warn') {
+      if (now >= e.goAt) { e.phase = 'go'; e.deadline = now + (e.type === 'grab' ? e.time + e.need * 1000 + 1500 : e.time); e.lastDown = now; }
+      return;
+    }
+    if (e.type === 'grab') {
+      const dt = now - (e.lastT || now);
+      e.lastT = now;
+      if (this.isDown(now)) { e.holdMs += dt; e.lastDown = now; this.stats.holdSec += dt / 1000; }
+      // Si no bajás en 3 s, o subís más de 0,8 s después de haber empezado, te suelta un golpe.
+      if ((e.holdMs === 0 && now - e.goAt > e.time) || (e.holdMs > 0 && now - e.lastDown > 800)) return this.failExercise(now);
+      e.count = Math.floor(e.holdMs / 1000);
+      this.checkExercise(now);
+    }
+    if (this.exercise && now >= e.deadline) this.failExercise(now);
+  }
+
+  checkExercise(now) {
+    const e = this.exercise;
+    if (!e || e.count < e.need) return;
+    this.exercise = null;
+    this.stats.exercisesOk += 1;
+    this.nextAttackAt = now + 4000;
+    this.counterUntil = now + (this.combat?.counterMs || 3000) + 1000;
+    // Romper el ataque le hace daño al enemigo.
+    const dmg = Math.round(this.bossMax * 0.12);
+    this.bossHp = Math.max(0, this.bossHp - dmg);
+    this.stats.damage += dmg;
+    this.bossFlash = 1; this.shake = 18;
+    this.burstParticles(this.canvas.width / 2, this.canvas.height * 0.42, 60, '#ffb13b');
+    this.showBanner(e.type === 'grab' ? '¡TE SOLTASTE!' : e.type === 'quake' ? '¡AGUANTASTE EL TEMBLOR!' : '¡RODILLAZOS!', `−${dmg} al enemigo · contraataque`, '#5fffb0', 1500);
+    sfx.win();
+    if (this.bossHp <= 0) this.onEnemyDown();
+  }
+
+  failExercise(now) {
+    const e = this.exercise;
+    this.exercise = null;
+    this.nextAttackAt = now + 4000;
+    const missing = 1 - Math.min(1, e.count / e.need);
+    const dmg = this.takeDamage(10 + 14 * missing);
+    this.stats.hitsTaken += 1;
+    this.combo = 0;
+    this.redFlash = 1; this.shake = 22;
+    sfx.hurt();
+    vibrate([60, 40, 120]);
+    this.showBanner(`-${dmg} VIDA`, e.type === 'grab' ? 'Te levantaste antes de tiempo' : `Te faltaron ${e.need - e.count}`, '#ff4d6d', 1300);
+    if (this.hp <= 0) this.finish('lose');
+  }
+
+  drawExercise(now, W, H) {
+    const e = this.exercise;
+    if (!e || e.phase !== 'go') return;
+    const { ctx } = this;
+    const x = W * 0.12, y = H * 0.6, w = W * 0.76, h = W * 0.05;
+    ctx.save();
+    ctx.fillStyle = 'rgba(10, 8, 25, .75)';
+    ctx.fillRect(x - 8, y - W * 0.11, w + 16, h + W * 0.15);
+    ctx.fillStyle = 'rgba(255,255,255,.12)';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#ffb13b';
+    ctx.fillRect(x, y, w * Math.min(1, e.count / e.need), h);
+    ctx.font = `900 italic ${Math.round(W * 0.06)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffe2b0';
+    const unit = e.type === 'grab' ? 's' : '';
+    ctx.fillText(`${e.label.replace(/[¡!]/g, '')} ${e.count}${unit} / ${e.need}${unit}`, W / 2, y - W * 0.03);
+    const tl = Math.max(0, Math.ceil((e.deadline - now) / 1000));
+    ctx.font = `600 ${Math.round(W * 0.035)}px system-ui, sans-serif`;
+    ctx.fillStyle = '#e8f4ff';
+    ctx.fillText(e.type === 'grab' ? (e.holdMs ? 'Aguantá abajo…' : 'Bajá ya') : `${tl} s`, W / 2, y + h + W * 0.045);
+    ctx.restore();
   }
 
   spawnAttack(now) {
@@ -362,6 +477,7 @@ export class Fight {
       kills: this.kills,
       lootKills: this.lootKills,
       bossDefeated: this.portal.horde ? this.bossDefeated : this.result === 'win',
+      holdSec: Math.round(this.stats.holdSec),
       rounds: this.round,
       ...this.stats,
     };
@@ -864,6 +980,7 @@ export class Fight {
   }
 
   drawAttack(now, W, H) {
+    this.drawExercise(now, W, H);
     if (!this.attack) return;
     const { ctx } = this;
     const k = (now - this.attack.start) / (this.attack.impact - this.attack.start);
