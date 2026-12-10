@@ -148,8 +148,6 @@ export function drawSkeleton(ctx, img, w, h, flash = {}) {
   const P = (i) => ({ x: (1 - img[i].x) * w, y: img[i].y * h, v: img[i].visibility ?? 1 });
   ctx.lineWidth = 3;
   ctx.lineCap = 'round';
-  ctx.shadowColor = '#4fc3ff';
-  ctx.shadowBlur = 8;
   for (const [a, b] of BONES) {
     const A = P(a), B = P(b);
     if (A.v < 0.4 || B.v < 0.4) continue;
