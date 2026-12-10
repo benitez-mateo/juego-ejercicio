@@ -892,7 +892,7 @@ function beginFight(testMode) {
       // Cuántas veces por segundo te lee la cámara (si es poco, el esquive llega tarde).
       skCtx.font = '600 11px system-ui, sans-serif';
       skCtx.fillStyle = tracker.fps < 12 ? '#ff8a8a' : '#bfe9ff';
-      skCtx.fillText(`📷 ${Math.round(tracker.fps)}/s`, 4, c.height - 5);
+      skCtx.fillText(`📷 ${Math.round(tracker.fps)}/s · ${tracker.delegate || '?'} ${Math.round(tracker.detectMs)} ms`, 4, c.height - 5);
     };
   }
   keepAwake(true);

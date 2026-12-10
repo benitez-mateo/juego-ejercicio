@@ -127,11 +127,16 @@ export class DuckDetector {
     }
     const B = this.base;
     if (B.nose === null && m.nose !== null && !this.down) B.nose = m.nose;
-    const drops = [];
-    if (m.sh !== null) drops.push((m.sh - B.sh) / B.w);
-    if (m.nose !== null && B.nose !== null) drops.push((m.nose - B.nose) / B.w);
-    if (!drops.length) return null;
-    const drop = Math.max(...drops);
+    // Los hombros mandan (mirar abajo mueve la nariz, no los hombros); la nariz solo si los hombros no se ven.
+    let drop;
+    if (m.sh !== null) drop = (m.sh - B.sh) / B.w;
+    else if (m.nose !== null && B.nose !== null) drop = (m.nose - B.nose) / B.w;
+    else return null;
+    const vdrop = drop;
+    // Velocidad de bajada (anchos de hombros por segundo): si bajás rápido, la esquiva cuenta
+    // antes de llegar al fondo (adelanta uno o dos cuadros de la cámara).
+    const vel = this.prevT != null && t > this.prevT ? (vdrop - this.prevDrop) / ((t - this.prevT) / 1000) : 0;
+    this.prevDrop = vdrop; this.prevT = t;
     this.depth = drop;
     // La base se actualiza despacio cuando estás parado, por si te movés de lugar.
     if (!this.down && drop < this.upT && m.sh !== null) {
@@ -139,7 +144,8 @@ export class DuckDetector {
       if (m.nose !== null) B.nose = (B.nose ?? m.nose) * 0.97 + m.nose * 0.03;
       B.w = B.w * 0.97 + m.w * 0.03;
     }
-    if (!this.down && drop > this.downT && t - this.lastChange > 200) {
+    const fastDown = vdrop > this.downT * 0.55 && vel > 1.6;
+    if (!this.down && (drop > this.downT || fastDown) && t - this.lastChange > 200) {
       this.down = true; this.lastChange = t;
       return { type: 'duck', t };
     }
