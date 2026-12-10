@@ -48,7 +48,11 @@ export class Fight {
     this.ctx = this.canvas.getContext('2d', { alpha: false });
     this.gfxAuto = !['alta', 'baja'].includes(this.settings.graphics);
     this.gfx = gfxLevel(this.settings.graphics);
-    this.frameMs = 16;
+    // Con cámara: el dibujo va a 30 cuadros por segundo (deja el celu libre para el detector)
+    // y los ataques avisan con tiempo extra, porque la cámara llega un poco tarde.
+    this.frameGap = this.camera ? 1000 / 30 : 0;
+    this.extraTele = this.camera ? (this.settings.dodgeExtra ?? 2) * 1000 : 0;
+    this.frameMs = this.frameGap || 16;
     this.slowFrames = 0;
     limitGlow(this.ctx, this);
     this.taken ??= 1;
@@ -472,7 +476,7 @@ export class Fight {
 
   spawnAttack(now) {
     const type = Math.random() < 0.55 ? 'duck' : 'guard';
-    const tele = Math.max(1300, 2000 - this.round * 150);
+    const tele = Math.max(1300, 2000 - this.round * 150) + (this.extraTele || 0);
     this.attack = { type, start: now, impact: now + tele };
     this.showBanner(ATTACKS[type].label, ATTACKS[type].hint, '#ff4d6d', tele);
     say(ATTACKS[type].voice);
@@ -571,6 +575,10 @@ export class Fight {
   frame() {
     if (this.stopped) return;
     const now = this.clock();
+    if (this.frameGap && this.lastFrameT && now - this.lastFrameT < this.frameGap - 4 && !this.paused) {
+      this.raf = requestAnimationFrame((t) => this.frame(t));
+      return;
+    }
     this.watchPerf(now);
     this.resize();
     if (!this.ended && !this.paused) this.update(now);
@@ -587,11 +595,12 @@ export class Fight {
     if (dt <= 0 || dt > 500 || this.paused) return; // pestaña en segundo plano, pausa, etc.
     this.frameMs = this.frameMs * 0.95 + dt * 0.05;
     if (!this.gfxAuto || this.gfx <= 0 || now - this.t0 < 2500) return;
-    this.slowFrames = this.frameMs > 24 ? this.slowFrames + 1 : 0;
-    if (this.slowFrames > 60) {
+    const target = this.frameGap || 16.7;
+    this.slowFrames = this.frameMs > target * 1.45 ? this.slowFrames + 1 : 0;
+    if (this.slowFrames > (this.frameGap ? 30 : 60)) {
       this.gfx -= 1;
       this.slowFrames = 0;
-      this.frameMs = 16;
+      this.frameMs = target;
       try { localStorage.setItem(GFX_KEY, String(this.gfx)); } catch {}
     }
   }

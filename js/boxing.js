@@ -138,7 +138,7 @@ export class BoxingFight extends Fight {
 
   launch(type, now, queue, inCombo = false) {
     const base = Math.max(900, this.rival.tele - (this.round - 1) * 60);
-    const tele = inCombo ? Math.max(850, base * 0.85) : base;
+    const tele = (inCombo ? Math.max(850, base * 0.85) : base) + (this.extraTele || 0);
     this.attack = { type, start: now, impact: now + tele, queue };
     const m = MOVES[type];
     this.showBanner(m.label, m.hint, '#ff4d6d', tele);

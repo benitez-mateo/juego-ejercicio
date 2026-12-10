@@ -870,10 +870,12 @@ function beginFight(testMode) {
     onEnd: endFight,
     onPauseChange,
     ghost,
+    camera: !!tracker?.running,
   });
   if (tracker?.running) {
     if (lastImg) fight.calibrate(lastImg);
     const hands = new HandsUp(1000);
+    let skFrames = 0;
     hands.fired = true; // venís con las manos arriba del gesto de inicio: primero bajalas
     tracker.onFrame = (f) => {
       // Manos arriba 1 s: en el descanso es "Estoy listo"; en la ronda pausa y vuelve a seguir.
@@ -885,9 +887,12 @@ function beginFight(testMode) {
       }
       fight?.onPose(f);
       const c = skCtx.canvas;
-      const r = c.getBoundingClientRect();
-      if (c.width !== Math.round(r.width)) { c.width = Math.round(r.width); c.height = Math.round(r.height); }
+      if (!c.width || ++skFrames % 60 === 0) { const r = c.getBoundingClientRect(); if (c.width !== Math.round(r.width)) { c.width = Math.round(r.width); c.height = Math.round(r.height); } }
       poseMod.drawSkeleton(skCtx, f.img, c.width, c.height, { left: fight && performance.now() - fight.punchL.lastFire < 150, right: fight && performance.now() - fight.punchR.lastFire < 150 });
+      // Cuántas veces por segundo te lee la cámara (si es poco, el esquive llega tarde).
+      skCtx.font = '600 11px system-ui, sans-serif';
+      skCtx.fillStyle = tracker.fps < 12 ? '#ff8a8a' : '#bfe9ff';
+      skCtx.fillText(`📷 ${Math.round(tracker.fps)}/s`, 4, c.height - 5);
     };
   }
   keepAwake(true);
@@ -1657,6 +1662,7 @@ function renderSettings() {
       <div class="field"><span>Descanso entre rondas</span><select id="set-restSec">${opt([15, 20, 30, 45], s.restSec, ' s')}</select></div>
       <div class="field"><span>Sensibilidad de golpes</span><input type="range" id="set-sens" min="0.5" max="1.5" step="0.1" value="${s.sensitivity}"></div>
       <div class="field"><span>Calidad gráfica</span><select id="set-graphics">${[['auto', 'Automática'], ['alta', 'Alta'], ['baja', 'Baja (más fluido)']].map(([v, l]) => `<option value="${v}" ${(s.graphics || 'auto') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field"><span>Tiempo extra para esquivar con cámara</span><select id="set-dodgeExtra">${opt([0, 1, 2, 3], s.dodgeExtra ?? 2, ' s')}</select></div>
       <div class="field"><span>Voz de avisos</span><input type="checkbox" id="set-voice" ${s.voice ? 'checked' : ''}></div>
       <div class="field"><span>Sonidos</span><input type="checkbox" id="set-sound" ${s.sound ? 'checked' : ''}></div>
       <div class="field"><span>Fantasma del némesis en los portales</span><input type="checkbox" id="set-ghost" ${s.ghost ? 'checked' : ''}></div>
@@ -1716,6 +1722,7 @@ function renderSettings() {
   bind('#set-restSec', (el) => { s.restSec = Number(el.value); });
   bind('#set-sens', (el) => { s.sensitivity = Number(el.value); });
   bind('#set-voice', (el) => { s.voice = el.checked; });
+  bind('#set-dodgeExtra', (el) => { s.dodgeExtra = Number(el.value); });
   bind('#set-graphics', (el) => { s.graphics = el.value; applyGfx(); });
   bind('#set-sound', (el) => { s.sound = el.checked; });
   bind('#set-test', (el) => { s.testMode = el.checked; });
