@@ -7,7 +7,8 @@ const MODEL = new URL('../models/pose_landmarker_lite.task', import.meta.url).hr
 let landmarker = null;
 let loading = null;
 
-export async function loadModel(onStatus = () => {}) {
+export let delegate = null; // 'GPU' | 'CPU' en el hilo principal
+export async function loadModel(onStatus = () => {}, gpuOnly = false) {
   if (landmarker) return landmarker;
   if (loading) return loading;
   loading = (async () => {
@@ -21,7 +22,8 @@ export async function loadModel(onStatus = () => {}) {
       minPosePresenceConfidence: 0.5,
       minTrackingConfidence: 0.5,
     });
-    try { landmarker = await make('GPU'); } catch { landmarker = await make('CPU'); }
+    if (gpuOnly) { landmarker = await make('GPU'); delegate = 'GPU'; return landmarker; }
+    try { landmarker = await make('GPU'); delegate = 'GPU'; } catch { landmarker = await make('CPU'); delegate = 'CPU'; }
     return landmarker;
   })();
   try { return await loading; } finally { loading = null; }
@@ -29,6 +31,7 @@ export async function loadModel(onStatus = () => {}) {
 
 // Detector en un hilo aparte (worker). Si el navegador no lo soporta, se usa el hilo principal.
 let worker = null;
+let workerDelegate = null;
 let workerReady = null;
 function startWorker(onStatus) {
   if (workerReady) return workerReady;
@@ -40,7 +43,7 @@ function startWorker(onStatus) {
     const timer = setTimeout(fail, 45000);
     w.onerror = () => { clearTimeout(timer); fail(); };
     w.onmessage = (e) => {
-      if (e.data.type === 'ready') { clearTimeout(timer); worker = w; resolve(w); }
+      if (e.data.type === 'ready') { clearTimeout(timer); worker = w; workerDelegate = e.data.delegate; resolve(w); }
       if (e.data.type === 'error') { clearTimeout(timer); console.warn('Pose worker:', e.data.message); fail(); }
     };
     onStatus('Cargando el detector de movimiento…');
@@ -59,6 +62,8 @@ export class Tracker {
     this.fps = 0; // cuadros analizados por segundo
     this.busy = false;
     this.mode = null; // 'worker' | 'main'
+    this.delegate = null; // 'GPU' | 'CPU'
+    this.detectMs = 0; // lo que tarda el detector por cuadro
   }
 
   async start(onStatus) {
@@ -77,10 +82,15 @@ export class Tracker {
     this.video.playsInline = true;
     await this.video.play();
     if (gen !== this.gen) return;
-    const w = await startWorker(onStatus || (() => {}));
-    if (!w) await loadModel(onStatus);
+    let w = await startWorker(onStatus || (() => {}));
+    // Si en el worker no anda la GPU (cae a CPU, ~10 lecturas por segundo), probamos la GPU en el hilo principal.
+    if (w && workerDelegate === 'CPU') {
+      try { await loadModel(onStatus, true); w = null; } catch { /* sigue el worker en CPU */ }
+    }
+    if (!w && !landmarker) await loadModel(onStatus);
     if (gen !== this.gen) return;
     this.mode = w ? 'worker' : 'main';
+    this.delegate = w ? workerDelegate : delegate;
     if (w) w.onmessage = (e) => this.onResult(e.data);
     this.busy = false;
     this.running = true;
@@ -92,6 +102,7 @@ export class Tracker {
     this.busy = false;
     if (!this.running) return;
     this.countFps(d.t);
+    if (d.ms) this.detectMs = this.detectMs ? this.detectMs * 0.9 + d.ms * 0.1 : d.ms;
     try { this.onFrame({ img: d.img, world: d.world, t: d.t }); } catch (e) { console.error(e); }
   }
 
@@ -120,7 +131,10 @@ export class Tracker {
       } else {
         const t = ts <= this.lastTs ? this.lastTs + 1 : ts;
         try {
+          const t0 = performance.now();
           const res = landmarker.detectForVideo(v, t);
+          const ms = performance.now() - t0;
+          this.detectMs = this.detectMs ? this.detectMs * 0.9 + ms * 0.1 : ms;
           this.countFps(t);
           this.onFrame({ img: res.landmarks?.[0] || null, world: res.worldLandmarks?.[0] || null, t });
         } catch (e) { console.warn(e); }

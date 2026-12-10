@@ -34,15 +34,17 @@ self.onmessage = async (e) => {
     return;
   }
   if (m.type === 'frame') {
-    let img = null, world = null;
+    let img = null, world = null, ms = 0;
     try {
       const ts = m.t > lastTs ? m.t : lastTs + 1;
       lastTs = ts;
+      const t0 = performance.now();
       const res = landmarker.detectForVideo(m.bitmap, ts);
+      ms = performance.now() - t0;
       img = res.landmarks?.[0] || null;
       world = res.worldLandmarks?.[0] || null;
     } catch (err) { console.warn(err); }
     m.bitmap.close?.();
-    self.postMessage({ type: 'result', img, world, t: m.t });
+    self.postMessage({ type: 'result', img, world, t: m.t, ms });
   }
 };
